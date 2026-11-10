@@ -115,6 +115,17 @@ namespace Chorus.Model
 			//otherwise, just leave everything in the default state
 		}
 
+		/// <summary>
+		/// Points the model at a URL to use exactly as given, guessing the transport from the URL as
+		/// <see cref="InitFromUri"/> does. Set <see cref="Bandwidth"/> afterwards to choose the transport explicitly.
+		/// </summary>
+		public void SetCustomUrl(string url)
+		{
+			CustomUrl = url;
+			IsCustomUrl = true;
+			Bandwidth = new BandwidthItem(RepositoryAddress.GuessTransportFromUri(url));
+		}
+
 		public virtual void InitFromUri(string url)
 		{
 			var urlUsername = WebUtility.UrlDecode(UrlHelper.GetUserName(url));

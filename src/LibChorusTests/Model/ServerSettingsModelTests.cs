@@ -458,6 +458,18 @@ namespace LibChorus.Tests.Model
 			Assert.AreEqual(transport, m.Transport);
 		}
 
+		[TestCase("https://resumable.languageforge.org/tpi", HgTransportKind.Resumable)]
+		[TestCase("https://hg-public.languageforge.org/tpi", HgTransportKind.HgWeb)]
+		[TestCase("https://chorus.elsewhere.net/tpi", HgTransportKind.HgWeb)]
+		public void SetCustomUrl_KeepsUrlAndGuessesTransport(string url, HgTransportKind expectedTransport)
+		{
+			var m = new ServerSettingsModel();
+			m.SetCustomUrl(url);
+			Assert.True(m.IsCustomUrl);
+			Assert.AreEqual(url, m.URL);
+			Assert.AreEqual(expectedTransport, m.Transport);
+		}
+
 		[Test]
 		public void InitFromUri_CustomResumableUrl_DefaultsToResumable()
 		{
