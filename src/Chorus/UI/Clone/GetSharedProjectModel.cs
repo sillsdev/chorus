@@ -19,6 +19,14 @@ namespace Chorus.UI.Clone
 		public ExtantRepoSource RepositorySource { get; set; }
 
 		/// <summary>
+		/// When true, getting a project from the Internet that is already on this computer offers
+		/// to open the copy already here or to get a separate practice copy, checking before the
+		/// download where the server allows; <see cref="CloneResult.ExistingCopyChoice"/> reports
+		/// the answer. When false (the default), such a download is deleted after a warning.
+		/// </summary>
+		public bool OfferExistingCopyChoice { get; set; }
+
+		/// <summary>
 		/// Get a teammate's shared project from the specified source.
 		/// </summary>
 		/// <param name="parent">Window that will be parent of progress window</param>
@@ -48,10 +56,12 @@ namespace Chorus.UI.Clone
 			if (preferredClonedFolderName == string.Empty)
 				preferredClonedFolderName = null;
 
+			Dictionary<string, List<string>> existingCopies;
 			Dictionary<string, string> existingRepositories;
 			try
 			{
-				existingRepositories = ExtantRepoIdentifiers(baseProjectDirInWhichToSearchForRepositories, lowerLevelRepoPath);
+				existingCopies = ExtantRepoCopies(baseProjectDirInWhichToSearchForRepositories, lowerLevelRepoPath);
+				existingRepositories = NameOneCopyOfEach(existingCopies);
 			}
 			catch (ApplicationException e)
 			{
@@ -77,6 +87,7 @@ namespace Chorus.UI.Clone
 			// What to do with the list of extant repos is left up to a view+model pair.
 
 			var result = new CloneResult(null, CloneStatus.NotCreated);
+			var choiceBeforeDownload = ExistingCopyChoice.None;
 
 			// Select basic source type.
 			using (var getSharedProjectDlg = new GetSharedProjectDlg())
@@ -95,11 +106,19 @@ namespace Chorus.UI.Clone
 				case ExtantRepoSource.Internet:
 					var cloneFromInternetModel = new GetCloneFromInternetModel(baseProjectDirForNewClone)
 						{
-							LocalFolderName = preferredClonedFolderName
+							LocalFolderName = preferredClonedFolderName,
+							ExistingCopies = OfferExistingCopyChoice ? existingCopies : null
 						};
 					using (var cloneFromInternetDialog = new GetCloneFromInternetDialog(cloneFromInternetModel))
 					{
-						result = GetResult(cloneFromInternetDialog.ShowDialog(parent), cloneFromInternetDialog.PathToNewlyClonedFolder);
+						var dialogResult = cloneFromInternetDialog.ShowDialog(parent);
+						choiceBeforeDownload = cloneFromInternetModel.ExistingCopyChoice;
+						if (dialogResult == DialogResult.OK && choiceBeforeDownload == ExistingCopyChoice.OpenExistingCopy)
+						{
+							return new CloneResult(cloneFromInternetModel.ChosenExistingCopy, CloneStatus.Created,
+								ExistingCopyChoice.OpenExistingCopy);
+						}
+						result = GetResult(dialogResult, cloneFromInternetDialog.PathToNewlyClonedFolder);
 					}
 					break;
 
@@ -134,19 +153,62 @@ namespace Chorus.UI.Clone
 					}
 
 			}
-			// Warn the user if they already have this by another name.
-			if (result.CloneStatus == CloneStatus.Created)
+			if (result.CloneStatus != CloneStatus.Created)
+				return result;
+			// The user already chose a practice copy, knowing they had this project.
+			if (choiceBeforeDownload == ExistingCopyChoice.MakePracticeCopy)
+				return new CloneResult(result.ActualLocation, CloneStatus.Created, ExistingCopyChoice.MakePracticeCopy);
+
+			// The server could not say what it held before the download, so check what arrived.
+			var identifier = new HgRepository(result.ActualLocation, new NullProgress()).Identifier;
+			if (identifier == null || !existingCopies.TryGetValue(identifier, out var copiesOfThisRepo))
+				return result;
+
+			if (!OfferExistingCopyChoice)
 			{
-				var repo = new HgRepository(result.ActualLocation, new NullProgress());
-				if (repo.Identifier != null && existingRepositories.TryGetValue(repo.Identifier, out var projectWithExistingRepo))
-				{
-					using (var warningDlg = new DuplicateProjectWarningDialog())
-						warningDlg.Run(projectWithExistingRepo, howToSendReceiveMessageText);
-					Directory.Delete(result.ActualLocation, true);
-					return new CloneResult(null, CloneStatus.NotCreated);
-				}
+				using (var warningDlg = new DuplicateProjectWarningDialog())
+					warningDlg.Run(existingRepositories[identifier], howToSendReceiveMessageText);
+				Directory.Delete(result.ActualLocation, true);
+				return new CloneResult(null, CloneStatus.NotCreated);
 			}
-			return result;
+
+			using (var choiceDialog = new ExistingCopyChoiceDialog(copiesOfThisRepo))
+			{
+				choiceDialog.ShowDialog(parent);
+				return ResolveDownloadedCopy(result.ActualLocation, choiceDialog.Choice, choiceDialog.ChosenCopy);
+			}
+		}
+
+		/// <summary>
+		/// Applies the user's answer to a download that turned out to be a project already on this
+		/// computer: opening the existing copy deletes the download, a practice copy keeps it under
+		/// a practice name, and no choice (cancel) deletes it.
+		/// </summary>
+		internal static CloneResult ResolveDownloadedCopy(string downloadedFolder, ExistingCopyChoice choice, string chosenCopy)
+		{
+			switch (choice)
+			{
+				case ExistingCopyChoice.OpenExistingCopy:
+					Directory.Delete(downloadedFolder, true);
+					return new CloneResult(chosenCopy, CloneStatus.Created, ExistingCopyChoice.OpenExistingCopy);
+				case ExistingCopyChoice.MakePracticeCopy:
+					var practiceFolder = HgRepository.GetUniqueFolderPath(new NullProgress(), "{0} {1}",
+						Path.Combine(Path.GetDirectoryName(downloadedFolder) ?? string.Empty,
+							GetCloneFromInternetModel.PracticeCopyFolderName(Path.GetFileName(downloadedFolder))));
+					try
+					{
+						Directory.Move(downloadedFolder, practiceFolder);
+					}
+					catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+					{
+						// A file in the download is still in use; the copy is still a practice copy under its first name.
+						practiceFolder = downloadedFolder;
+					}
+					return new CloneResult(practiceFolder, CloneStatus.Created, ExistingCopyChoice.MakePracticeCopy);
+				default:
+					Directory.Delete(downloadedFolder, true);
+					return new CloneResult(null, CloneStatus.Cancelled);
+			}
 		}
 
 		internal static CloneResult GetResult(DialogResult dialogResult, string cloneLocation)
@@ -173,16 +235,39 @@ namespace Chorus.UI.Clone
 			return true;
 		}
 
+		/// <summary>
+		/// Maps each repository identifier found to the name of one folder holding it. When several
+		/// folders hold the same repository, the last one found is named; use
+		/// <see cref="ExtantRepoCopies"/> to get them all.
+		/// </summary>
 		public static Dictionary<string, string> ExtantRepoIdentifiers(string baseProjectDirInWhichToSearchForRepositories, string lowerLevelRepoPath)
 		{
-			var extantRepoIdentifiers = new Dictionary<string, string>();
+			return NameOneCopyOfEach(ExtantRepoCopies(baseProjectDirInWhichToSearchForRepositories, lowerLevelRepoPath));
+		}
+
+		private static Dictionary<string, string> NameOneCopyOfEach(Dictionary<string, List<string>> extantRepoCopies)
+		{
+			return extantRepoCopies.ToDictionary(copies => copies.Key, copies => Path.GetFileName(copies.Value.Last()));
+		}
+
+		/// <summary>
+		/// Maps each repository identifier found to the full path of every folder holding that
+		/// repository, in the order found. Searches each folder directly under
+		/// <paramref name="baseProjectDirInWhichToSearchForRepositories"/> and, when
+		/// <paramref name="lowerLevelRepoPath"/> is given, each folder under that subfolder of them.
+		/// </summary>
+		/// <exception cref="ApplicationException">A repository's identifier could not be read,
+		/// for example for lack of permission.</exception>
+		public static Dictionary<string, List<string>> ExtantRepoCopies(string baseProjectDirInWhichToSearchForRepositories, string lowerLevelRepoPath)
+		{
+			var extantRepoCopies = new Dictionary<string, List<string>>();
 
 			foreach (var potentialRepoContainingFolder in Directory.GetDirectories(baseProjectDirInWhichToSearchForRepositories, "*", SearchOption.TopDirectoryOnly))
 			{
 				var hgfolder = Path.Combine(potentialRepoContainingFolder, ".hg");
 				if (Directory.Exists(hgfolder))
 				{
-					CheckForMatchingRepo(potentialRepoContainingFolder, extantRepoIdentifiers);
+					RecordRepo(potentialRepoContainingFolder, extantRepoCopies);
 				}
 
 				if (string.IsNullOrWhiteSpace(lowerLevelRepoPath))
@@ -196,20 +281,21 @@ namespace Chorus.UI.Clone
 					hgfolder = Path.Combine(sharedFolder, ".hg");
 					if (Directory.Exists(hgfolder))
 					{
-						CheckForMatchingRepo(sharedFolder, extantRepoIdentifiers);
+						RecordRepo(sharedFolder, extantRepoCopies);
 					}
 				}
 			}
-			return extantRepoIdentifiers;
+			return extantRepoCopies;
 		}
 
-		private static void CheckForMatchingRepo(string repoContainingFolder, Dictionary<string, string> extantRepoIdentifiers)
+		private static void RecordRepo(string repoContainingFolder, Dictionary<string, List<string>> extantRepoCopies)
 		{
-			var repo = new HgRepository(repoContainingFolder, new NullProgress());
-			var identifier = repo.Identifier;
-			// Pathologically we may already have a duplicate. If so we can only record one name; just keep the last encountered.
-			if (identifier != null)
-				extantRepoIdentifiers[identifier] = Path.GetFileName(repoContainingFolder);
+			var identifier = new HgRepository(repoContainingFolder, new NullProgress()).Identifier;
+			if (identifier == null)
+				return;
+			if (!extantRepoCopies.TryGetValue(identifier, out var copies))
+				extantRepoCopies[identifier] = copies = new List<string>();
+			copies.Add(repoContainingFolder);
 		}
 
 	}

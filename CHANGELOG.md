@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - [SIL.Chorus.LibChorus] Add webm as additional audio file type
 - [SIL.Chorus] Add ability to clone project without direct user interaction
 - Add L10NSharp.Windows.Forms dependency for version 10.0.0-*
+- [SIL.Chorus] Add `GetSharedProjectModel.OfferExistingCopyChoice`: getting a project from the Internet that is already
+  on this computer offers to open the existing copy or to get a separate practice copy, instead of deleting the download.
+  Where the server allows, this is asked before downloading (LT-22713)
+- [SIL.Chorus] Add `GetSharedProjectModel.ExtantRepoCopies`, which lists every local copy of each repository
+- [SIL.Chorus.LibChorus] Add `HgRepository.GetRemoteIdentifier` and `CloneResult.ExistingCopyChoice`
 
 ### Changed
 
