@@ -31,6 +31,8 @@ namespace Chorus.VcsDrivers.Mercurial
 		public int SecondsBeforeTimeoutOnLocalOperation = 15 * 60;
 		public int SecondsBeforeTimeoutOnMergeOperation = 15 * 60;
 		public const int SecondsBeforeTimeoutOnRemoteOperation = 40 * 60;
+		/// <summary>How long to wait for a remote repository to report its identifier.</summary>
+		public const int SecondsBeforeTimeoutOnRemoteIdentifier = 60;
 		private bool _haveLookedIntoProxySituation;
 		private string _proxyCongfigParameterString = string.Empty;
 		private bool _hgrcUpdateNeeded;
@@ -396,6 +398,52 @@ namespace Chorus.VcsDrivers.Mercurial
 
 				return id;
 			}
+		}
+
+		/// <summary>
+		/// Reads the <see cref="Identifier"/> of the repository at <paramref name="source"/> without
+		/// cloning it, so a client can tell before a long download whether it already has a copy.
+		/// Returns null whenever the identifier cannot be read: the source is resumable (that API
+		/// offers no cheap way to ask), the server is unreachable or rejects the request, it times
+		/// out, or the repository is empty.
+		/// </summary>
+		/// <param name="source">The repository to ask; its URI may carry credentials.</param>
+		/// <param name="workingDirectory">An existing folder to run Mercurial from.</param>
+		/// <param name="progress">Receives verbose diagnostics; failures are not reported as errors.</param>
+		public static string GetRemoteIdentifier(RepositoryAddress source, string workingDirectory, IProgress progress)
+		{
+			if (source == null || source.IsResumable || !Directory.Exists(workingDirectory))
+				return null;
+			try
+			{
+				var uri = source.GetPotentialRepoUri(null, null, progress);
+				var runner = new HgRepository(workingDirectory, progress);
+				var proxy = GetIsLocalUri(uri) ? string.Empty : runner.GetProxyConfigParameterString(uri);
+				var result = runner.ExecuteErrorsOk(
+					"identify -r 0 --id --debug " + proxy + " " + SurroundWithQuotes(uri),
+					SecondsBeforeTimeoutOnRemoteIdentifier);
+				return result.ExitCode == 0 ? ParseFullIdentifier(result.StandardOutput) : null;
+			}
+			catch (Exception error)
+			{
+				progress.WriteVerbose("Could not read the remote repository identifier: " + error.Message);
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// The last line of <paramref name="hgOutput"/> that is a full 40-digit changeset hash, or
+		/// null when there is none or it is the all-zero hash of an empty repository. Mercurial's
+		/// debug output can precede the hash on separate lines.
+		/// </summary>
+		internal static string ParseFullIdentifier(string hgOutput)
+		{
+			if (string.IsNullOrEmpty(hgOutput))
+				return null;
+			var id = hgOutput.Split(new[] { "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries)
+				.Select(line => line.Trim())
+				.LastOrDefault(line => line.Length == 40 && line.All(Uri.IsHexDigit));
+			return id == null || id == EmptyRepoIdentifier ? null : id.ToLowerInvariant();
 		}
 
 		public void Push(RepositoryAddress source, string targetUri)

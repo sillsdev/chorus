@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Media;
 using System.Threading;
 using L10NSharp;
@@ -99,6 +100,57 @@ namespace Chorus.UI.Clone
 		public void Click_FixSettingsButton()
 		{
 			_progress.CancelRequested = false;
+		}
+
+		/// <summary>
+		/// The repositories already on this computer, as from
+		/// <see cref="GetSharedProjectModel.ExtantRepoCopies"/>. When set, the dialog asks the
+		/// server for the repository's identifier before downloading, and offers
+		/// <see cref="Chorus.ExistingCopyChoice"/> if a copy is found. Null leaves the download as it was.
+		/// </summary>
+		public Dictionary<string, List<string>> ExistingCopies { get; set; }
+
+		/// <summary>The user's answer when a copy was found; <see cref="Chorus.ExistingCopyChoice.None"/> otherwise.</summary>
+		public ExistingCopyChoice ExistingCopyChoice { get; private set; }
+
+		/// <summary>The full path of the copy to open, for <see cref="Chorus.ExistingCopyChoice.OpenExistingCopy"/>.</summary>
+		public string ChosenExistingCopy { get; private set; }
+
+		/// <summary>True when the repository should be checked for an existing copy before it is downloaded.</summary>
+		internal bool ShouldCheckForExistingCopy => ExistingCopies != null && ExistingCopies.Count > 0
+			&& ExistingCopyChoice == ExistingCopyChoice.None;
+
+		/// <summary>
+		/// Asks the server which repository <see cref="ServerSettingsModel.URL"/> holds, and returns
+		/// every copy of it already on this computer. Empty when there is none or the server cannot
+		/// say; a download then goes ahead and is checked once it arrives.
+		/// </summary>
+		internal IReadOnlyList<string> FindExistingCopiesOfRemote()
+		{
+			_progress.WriteMessage("Checking whether this project is already on this computer...");
+			var identifier = HgRepository.GetRemoteIdentifier(CreateRepositoryAddress(URL), ParentDirectoryToPutCloneIn, _progress);
+			return identifier != null && ExistingCopies.TryGetValue(identifier, out var copies)
+				? copies
+				: (IReadOnlyList<string>)Array.Empty<string>();
+		}
+
+		/// <summary>
+		/// Records the user's answer. A practice copy downloads into a folder named apart from
+		/// the existing copies, so the two are easy to tell apart.
+		/// </summary>
+		internal void RecordExistingCopyChoice(ExistingCopyChoice choice, string chosenCopy)
+		{
+			ExistingCopyChoice = choice;
+			ChosenExistingCopy = choice == ExistingCopyChoice.OpenExistingCopy ? chosenCopy : null;
+			if (choice == ExistingCopyChoice.MakePracticeCopy)
+				LocalFolderName = PracticeCopyFolderName(LocalFolderName);
+		}
+
+		/// <summary>The folder name for a practice copy of the project in <paramref name="folderName"/>.</summary>
+		internal static string PracticeCopyFolderName(string folderName)
+		{
+			return string.Format(LocalizationManager.GetString("Messages.PracticeCopyFolderName", "{0} - practice"),
+				folderName);
 		}
 	}
 }

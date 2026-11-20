@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Threading;
@@ -177,6 +178,10 @@ namespace Chorus.UI.Clone
 				_model.CleanUpAfterErrorOrCancel();
 				_statusProgress.Reset();
 			}
+			else if (e.Result is IReadOnlyList<string> existingCopies)
+			{
+				AskAboutExistingCopy(existingCopies);
+			}
 			else
 			{
 				UpdateDisplay(_model.SetRepositoryAddress() ? State.Success : State.Error);
@@ -185,7 +190,49 @@ namespace Chorus.UI.Clone
 
 		void _backgroundWorker_DoWork(object sender, DoWorkEventArgs e)
 		{
+			if (_model.ShouldCheckForExistingCopy)
+			{
+				var existingCopies = _model.FindExistingCopiesOfRemote();
+				if (existingCopies.Count > 0)
+				{
+					// Stop before downloading; the UI thread asks the user what to do.
+					e.Result = existingCopies;
+					return;
+				}
+			}
 			_model.DoClone();
+		}
+
+		/// <summary>
+		/// Asks the user what to do about a copy of the project that is already on this computer:
+		/// open it (nothing is downloaded), download a practice copy, or go back to the settings.
+		/// </summary>
+		private void AskAboutExistingCopy(IReadOnlyList<string> existingCopies)
+		{
+			ExistingCopyChoice choice;
+			string chosenCopy;
+			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies))
+			{
+				choiceDialog.ShowDialog(this);
+				choice = choiceDialog.Choice;
+				chosenCopy = choiceDialog.ChosenCopy;
+			}
+
+			switch (choice)
+			{
+				case ExistingCopyChoice.OpenExistingCopy:
+					_model.RecordExistingCopyChoice(choice, chosenCopy);
+					DialogResult = DialogResult.OK;
+					Close();
+					break;
+				case ExistingCopyChoice.MakePracticeCopy:
+					_model.RecordExistingCopyChoice(choice, null);
+					StartClone();
+					break;
+				default:
+					UpdateDisplay(State.AskingUserForURL);
+					break;
+			}
 		}
 
 		private void UpdateDisplay(State newState)
