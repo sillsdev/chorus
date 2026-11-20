@@ -16,6 +16,7 @@ namespace Chorus.UI.Clone
 	/// </summary>
 	public class ExistingCopyChoiceDialog : Form
 	{
+		private const int MaxVisibleCopies = 5;
 		private readonly ListView _copiesList;
 		private readonly RadioButton _openCopyButton;
 		private readonly RadioButton _practiceCopyButton;
@@ -66,7 +67,7 @@ namespace Chorus.UI.Clone
 				MultiSelect = false,
 				HeaderStyle = ColumnHeaderStyle.Nonclickable,
 				ShowItemToolTips = true,
-				Size = new Size(480, 22 + 18 * Math.Min(existingCopies.Count, 5)),
+				Size = new Size(480, 120),
 				Margin = new Padding(0, 0, 0, 12)
 			};
 			_copiesList.Columns.Add(LocalizationManager.GetString("ExistingCopyChoiceDialog.NameColumn", "Name"), 150);
@@ -130,6 +131,38 @@ namespace Chorus.UI.Clone
 			Controls.Add(layout);
 			AcceptButton = continueButton;
 			CancelButton = cancelButton;
+		}
+
+		/// <summary>The list of copies, for tests that check every copy is visible.</summary>
+		internal ListView CopiesList => _copiesList;
+
+		/// <inheritdoc />
+		protected override void OnLoad(EventArgs e)
+		{
+			FitCopiesList();
+			base.OnLoad(e);
+		}
+
+		/// <summary>
+		/// Sizes the list of copies from its real header and row heights, which depend on the
+		/// font and the screen's scaling, so that up to <see cref="MaxVisibleCopies"/> copies show
+		/// without scrolling, and widens the Folder column to fill the rest of the list's width.
+		/// </summary>
+		private void FitCopiesList()
+		{
+			// The list has a 3D border; measuring it from the list itself would also count any scrollbar.
+			var border = SystemInformation.Border3DSize;
+			var scrollsUpAndDown = _copiesList.Items.Count > MaxVisibleCopies;
+			var rowsWidth = _copiesList.Width - 2 * border.Width
+				- (scrollsUpAndDown ? SystemInformation.VerticalScrollBarWidth : 0);
+			var folderColumn = _copiesList.Columns[_copiesList.Columns.Count - 1];
+			var otherColumnsWidth = _copiesList.Columns.Cast<ColumnHeader>()
+				.Where(column => column != folderColumn).Sum(column => column.Width);
+			folderColumn.Width = Math.Max(rowsWidth - otherColumnsWidth, 60);
+
+			var firstRow = _copiesList.GetItemRect(0);
+			var visibleRows = Math.Min(_copiesList.Items.Count, MaxVisibleCopies);
+			_copiesList.Height = firstRow.Top + firstRow.Height * visibleRows + 2 * border.Height;
 		}
 
 		/// <summary>
