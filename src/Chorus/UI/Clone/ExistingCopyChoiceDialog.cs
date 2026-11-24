@@ -22,7 +22,10 @@ namespace Chorus.UI.Clone
 		private readonly RadioButton _practiceCopyButton;
 
 		/// <param name="existingCopies">Full paths of the folders that hold the repository; at least one.</param>
-		public ExistingCopyChoiceDialog(IReadOnlyList<string> existingCopies)
+		/// <param name="projectsFolder">The folder that was searched for the copies. Each copy is listed
+		/// under the name of the project folder inside it that holds the copy; when null, or when a copy
+		/// is not inside it, under the copy's own folder name.</param>
+		public ExistingCopyChoiceDialog(IReadOnlyList<string> existingCopies, string projectsFolder = null)
 		{
 			if (existingCopies == null || existingCopies.Count == 0)
 				throw new ArgumentException("At least one existing copy is required.", nameof(existingCopies));
@@ -70,18 +73,19 @@ namespace Chorus.UI.Clone
 				Size = new Size(480, 120),
 				Margin = new Padding(0, 0, 0, 12)
 			};
-			_copiesList.Columns.Add(LocalizationManager.GetString("ExistingCopyChoiceDialog.NameColumn", "Name"), 150);
-			_copiesList.Columns.Add(LocalizationManager.GetString("ExistingCopyChoiceDialog.ChangedColumn", "Last changed"), 110);
-			_copiesList.Columns.Add(LocalizationManager.GetString("ExistingCopyChoiceDialog.FolderColumn", "Folder"), 216);
-			foreach (var copy in existingCopies.OrderByDescending(LastChanged))
+			_copiesList.Columns.Add(LocalizationManager.GetString("ExistingCopyChoiceDialog.NameColumn", "Name"), 300);
+			_copiesList.Columns.Add(LocalizationManager.GetString("ExistingCopyChoiceDialog.ChangedColumn", "Last changed"), 140);
+			var copiesByProject = existingCopies
+				.Select(copy => new { Copy = copy, Project = ProjectFolder(copy, projectsFolder) })
+				.Select(entry => new { entry.Copy, entry.Project, LastChanged = LastChanged(entry.Project) })
+				.OrderByDescending(entry => entry.LastChanged);
+			foreach (var entry in copiesByProject)
 			{
-				var lastChanged = LastChanged(copy);
 				_copiesList.Items.Add(new ListViewItem(new[]
 				{
-					Path.GetFileName(copy.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-					lastChanged == DateTime.MinValue ? string.Empty : lastChanged.ToShortDateString(),
-					copy
-				}) { Tag = copy, ToolTipText = copy });
+					Path.GetFileName(entry.Project),
+					entry.LastChanged == DateTime.MinValue ? string.Empty : entry.LastChanged.ToString("g")
+				}) { Tag = entry.Copy, ToolTipText = entry.Copy });
 			}
 			_copiesList.Items[0].Selected = true;
 			layout.Controls.Add(_copiesList);
@@ -146,7 +150,7 @@ namespace Chorus.UI.Clone
 		/// <summary>
 		/// Sizes the list of copies from its real header and row heights, which depend on the
 		/// font and the screen's scaling, so that up to <see cref="MaxVisibleCopies"/> copies show
-		/// without scrolling, and widens the Folder column to fill the rest of the list's width.
+		/// without scrolling, and widens the Name column to fill the rest of the list's width.
 		/// </summary>
 		private void FitCopiesList()
 		{
@@ -155,10 +159,10 @@ namespace Chorus.UI.Clone
 			var scrollsUpAndDown = _copiesList.Items.Count > MaxVisibleCopies;
 			var rowsWidth = _copiesList.Width - 2 * border.Width
 				- (scrollsUpAndDown ? SystemInformation.VerticalScrollBarWidth : 0);
-			var folderColumn = _copiesList.Columns[_copiesList.Columns.Count - 1];
+			var nameColumn = _copiesList.Columns[0];
 			var otherColumnsWidth = _copiesList.Columns.Cast<ColumnHeader>()
-				.Where(column => column != folderColumn).Sum(column => column.Width);
-			folderColumn.Width = Math.Max(rowsWidth - otherColumnsWidth, 60);
+				.Where(column => column != nameColumn).Sum(column => column.Width);
+			nameColumn.Width = Math.Max(rowsWidth - otherColumnsWidth, 60);
 
 			var firstRow = _copiesList.GetItemRect(0);
 			var visibleRows = Math.Min(_copiesList.Items.Count, MaxVisibleCopies);
@@ -183,6 +187,25 @@ namespace Chorus.UI.Clone
 		public string ChosenCopy => _copiesList.SelectedItems.Count > 0
 			? (string)_copiesList.SelectedItems[0].Tag
 			: (string)_copiesList.Items[0].Tag;
+
+		/// <summary>
+		/// The project folder that holds <paramref name="copy"/>: the folder directly inside
+		/// <paramref name="projectsFolder"/> that contains it, so that a repository kept inside a
+		/// project (such as a LIFT repository) is named after that project. The copy itself when
+		/// <paramref name="projectsFolder"/> is null or does not contain it.
+		/// </summary>
+		internal static string ProjectFolder(string copy, string projectsFolder)
+		{
+			var separators = new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
+			var copyFolder = copy.TrimEnd(separators);
+			if (string.IsNullOrEmpty(projectsFolder))
+				return copyFolder;
+			var root = projectsFolder.TrimEnd(separators) + Path.DirectorySeparatorChar;
+			if (!copyFolder.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+				return copyFolder;
+			var projectName = copyFolder.Substring(root.Length).Split(separators)[0];
+			return projectName.Length == 0 ? copyFolder : root + projectName;
+		}
 
 		/// <summary>
 		/// When the copy's own data last changed: the newest write time of the files directly in

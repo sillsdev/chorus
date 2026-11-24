@@ -211,7 +211,7 @@ namespace Chorus.UI.Clone
 		{
 			ExistingCopyChoice choice;
 			string chosenCopy;
-			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies))
+			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies, _model.ExistingCopiesFolder))
 			{
 				choiceDialog.ShowDialog(this);
 				choice = choiceDialog.Choice;

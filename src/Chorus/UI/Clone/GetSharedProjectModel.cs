@@ -107,7 +107,8 @@ namespace Chorus.UI.Clone
 					var cloneFromInternetModel = new GetCloneFromInternetModel(baseProjectDirForNewClone)
 						{
 							LocalFolderName = preferredClonedFolderName,
-							ExistingCopies = OfferExistingCopyChoice ? existingCopies : null
+							ExistingCopies = OfferExistingCopyChoice ? existingCopies : null,
+							ExistingCopiesFolder = baseProjectDirInWhichToSearchForRepositories
 						};
 					using (var cloneFromInternetDialog = new GetCloneFromInternetDialog(cloneFromInternetModel))
 					{
@@ -172,7 +173,7 @@ namespace Chorus.UI.Clone
 				return new CloneResult(null, CloneStatus.NotCreated);
 			}
 
-			using (var choiceDialog = new ExistingCopyChoiceDialog(copiesOfThisRepo))
+			using (var choiceDialog = new ExistingCopyChoiceDialog(copiesOfThisRepo, baseProjectDirInWhichToSearchForRepositories))
 			{
 				choiceDialog.ShowDialog(parent);
 				return ResolveDownloadedCopy(result.ActualLocation, choiceDialog.Choice, choiceDialog.ChosenCopy);

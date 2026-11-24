@@ -110,6 +110,12 @@ namespace Chorus.UI.Clone
 		/// </summary>
 		public Dictionary<string, List<string>> ExistingCopies { get; set; }
 
+		/// <summary>
+		/// The folder that was searched for <see cref="ExistingCopies"/>. The choice dialog names
+		/// each copy after the project folder inside it that holds the copy.
+		/// </summary>
+		public string ExistingCopiesFolder { get; set; }
+
 		/// <summary>The user's answer when a copy was found; <see cref="Chorus.ExistingCopyChoice.None"/> otherwise.</summary>
 		public ExistingCopyChoice ExistingCopyChoice { get; private set; }
 
