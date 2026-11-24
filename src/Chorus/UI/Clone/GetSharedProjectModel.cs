@@ -181,8 +181,8 @@ namespace Chorus.UI.Clone
 
 		/// <summary>
 		/// Applies the user's answer to a download that turned out to be a project already on this
-		/// computer: opening the existing copy deletes the download, a practice copy keeps it under
-		/// a practice name, and no choice (cancel) deletes it.
+		/// computer: opening the existing copy deletes the download, a practice copy keeps it where
+		/// it is, under the name the user gave, and no choice (cancel) deletes it.
 		/// </summary>
 		internal static CloneResult ResolveDownloadedCopy(string downloadedFolder, ExistingCopyChoice choice, string chosenCopy)
 		{
@@ -192,19 +192,7 @@ namespace Chorus.UI.Clone
 					Directory.Delete(downloadedFolder, true);
 					return new CloneResult(chosenCopy, CloneStatus.Created, ExistingCopyChoice.OpenExistingCopy);
 				case ExistingCopyChoice.MakePracticeCopy:
-					var practiceFolder = HgRepository.GetUniqueFolderPath(new NullProgress(), "{0} {1}",
-						Path.Combine(Path.GetDirectoryName(downloadedFolder) ?? string.Empty,
-							GetCloneFromInternetModel.PracticeCopyFolderName(Path.GetFileName(downloadedFolder))));
-					try
-					{
-						Directory.Move(downloadedFolder, practiceFolder);
-					}
-					catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
-					{
-						// A file in the download is still in use; the copy is still a practice copy under its first name.
-						practiceFolder = downloadedFolder;
-					}
-					return new CloneResult(practiceFolder, CloneStatus.Created, ExistingCopyChoice.MakePracticeCopy);
+					return new CloneResult(downloadedFolder, CloneStatus.Created, ExistingCopyChoice.MakePracticeCopy);
 				default:
 					Directory.Delete(downloadedFolder, true);
 					return new CloneResult(null, CloneStatus.Cancelled);
