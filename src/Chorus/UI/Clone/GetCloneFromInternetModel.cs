@@ -135,22 +135,13 @@ namespace Chorus.UI.Clone
 		}
 
 		/// <summary>
-		/// Records the user's answer. A practice copy downloads into a folder named apart from
-		/// the existing copies, so the two are easy to tell apart.
+		/// Records the user's answer. A practice copy downloads under the name the user gave,
+		/// which is already checked not to be in use.
 		/// </summary>
 		internal void RecordExistingCopyChoice(ExistingCopyChoice choice, string chosenCopy)
 		{
 			ExistingCopyChoice = choice;
 			ChosenExistingCopy = choice == ExistingCopyChoice.OpenExistingCopy ? chosenCopy : null;
-			if (choice == ExistingCopyChoice.MakePracticeCopy)
-				LocalFolderName = PracticeCopyFolderName(LocalFolderName);
-		}
-
-		/// <summary>The folder name for a practice copy of the project in <paramref name="folderName"/>.</summary>
-		internal static string PracticeCopyFolderName(string folderName)
-		{
-			return string.Format(LocalizationManager.GetString("Messages.PracticeCopyFolderName", "{0} - practice"),
-				folderName);
 		}
 	}
 }

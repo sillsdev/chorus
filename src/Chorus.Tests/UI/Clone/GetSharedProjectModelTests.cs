@@ -116,23 +116,23 @@ namespace Chorus.Tests.UI.Clone
 		}
 
 		[Test]
-		public void ResolveDownloadedCopy_MakePracticeCopy_KeepsTheDownloadUnderAPracticeName()
+		public void ResolveDownloadedCopy_MakePracticeCopy_KeepsTheDownloadUnderTheUsersName()
 		{
 			using (var parentFolder = new TemporaryFolder("parentFolder"))
 			using (var download = new TemporaryFolder(parentFolder, "Zhire1"))
 			{
-				File.WriteAllText(Path.Combine(download.Path, "data.txt"), "downloaded");
-				var expectedFolder = Path.Combine(parentFolder.Path,
-					GetCloneFromInternetModel.PracticeCopyFolderName("Zhire1"));
+				var downloadedFile = Path.Combine(download.Path, "data.txt");
+				File.WriteAllText(downloadedFile, "downloaded");
 
 				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path,
 					ExistingCopyChoice.MakePracticeCopy, null);
 
 				Assert.That(result.CloneStatus, Is.EqualTo(CloneStatus.Created));
 				Assert.That(result.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.MakePracticeCopy));
-				Assert.That(result.ActualLocation, Is.EqualTo(expectedFolder));
-				Assert.That(Path.Combine(expectedFolder, "data.txt"), Does.Exist);
-				Assert.That(download.Path, Does.Not.Exist);
+				Assert.That(result.ActualLocation, Is.EqualTo(download.Path));
+				Assert.That(downloadedFile, Does.Exist);
+				Assert.That(Directory.GetDirectories(parentFolder.Path), Is.EqualTo(new[] { download.Path }),
+					"the download is not moved or copied anywhere else");
 			}
 		}
 
@@ -175,17 +175,17 @@ namespace Chorus.Tests.UI.Clone
 		}
 
 		[Test]
-		public void RecordExistingCopyChoice_PracticeCopy_RenamesTheTargetFolderAndStopsChecking()
+		public void RecordExistingCopyChoice_PracticeCopy_KeepsTheUsersNameAndStopsChecking()
 		{
 			var model = new GetCloneFromInternetModel(Path.GetTempPath())
 			{
-				LocalFolderName = "Zhire",
+				LocalFolderName = "Zhire practice",
 				ExistingCopies = new Dictionary<string, List<string>> { { "id", new List<string> { "C:\\Zhire" } } }
 			};
 
 			model.RecordExistingCopyChoice(ExistingCopyChoice.MakePracticeCopy, "C:\\Zhire");
 
-			Assert.That(model.LocalFolderName, Is.EqualTo(GetCloneFromInternetModel.PracticeCopyFolderName("Zhire")));
+			Assert.That(model.LocalFolderName, Is.EqualTo("Zhire practice"));
 			Assert.That(model.ChosenExistingCopy, Is.Null, "a practice copy opens nothing already here");
 			Assert.That(model.ShouldCheckForExistingCopy, Is.False);
 		}
