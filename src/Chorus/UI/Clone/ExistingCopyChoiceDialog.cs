@@ -101,7 +101,7 @@ namespace Chorus.UI.Clone
 			_openCopyButton = AddChoice(layout,
 				LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopy", "Open my copy"),
 				LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopyDetail",
-					"Nothing is downloaded. Then use Send/Receive to get your team's latest changes."));
+					"Nothing is downloaded. Afterwards, use Send/Receive to get your team's latest changes."));
 			_openCopyButton.Checked = true;
 			_practiceCopyButton = AddChoice(layout,
 				LocalizationManager.GetString("ExistingCopyChoiceDialog.PracticeCopy", "Get a separate practice copy"),
