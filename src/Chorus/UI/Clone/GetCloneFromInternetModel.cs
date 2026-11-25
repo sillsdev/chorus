@@ -133,7 +133,8 @@ namespace Chorus.UI.Clone
 		/// </summary>
 		internal IReadOnlyList<string> FindExistingCopiesOfRemote()
 		{
-			_progress.WriteMessage("Checking whether this project is already on this computer...");
+			_progress.WriteMessage(LocalizationManager.GetString("Messages.CheckingForExistingCopy",
+				"Checking whether this project is already on this computer..."));
 			var identifier = HgRepository.GetRemoteIdentifier(CreateRepositoryAddress(URL), ParentDirectoryToPutCloneIn, _progress);
 			return identifier != null && ExistingCopies.TryGetValue(identifier, out var copies)
 				? copies
