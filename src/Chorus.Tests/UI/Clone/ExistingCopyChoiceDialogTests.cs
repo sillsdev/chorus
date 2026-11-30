@@ -14,6 +14,7 @@ namespace Chorus.Tests.UI.Clone
 {
 	[TestFixture]
 	[Apartment(ApartmentState.STA)]
+	[Category("RequiresUI")]
 	public class ExistingCopyChoiceDialogTests
 	{
 		// Chorus's host applications turn visual styles on, which makes the list's header taller.

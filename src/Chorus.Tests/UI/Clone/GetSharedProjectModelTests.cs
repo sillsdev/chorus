@@ -190,6 +190,23 @@ namespace Chorus.Tests.UI.Clone
 			Assert.That(model.ShouldCheckForExistingCopy, Is.False);
 		}
 
+		// After a failed download the user can go back and ask for a different project.
+		[Test]
+		public void Click_FixSettingsButton_AfterAPracticeChoice_ForgetsTheChoiceAndChecksAgain()
+		{
+			var model = new GetCloneFromInternetModel(Path.GetTempPath())
+			{
+				LocalFolderName = "Zhire practice",
+				ExistingCopies = new Dictionary<string, List<string>> { { "id", new List<string> { "C:\\Zhire" } } }
+			};
+			model.RecordExistingCopyChoice(ExistingCopyChoice.MakePracticeCopy, null);
+
+			model.Click_FixSettingsButton();
+
+			Assert.That(model.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.None));
+			Assert.That(model.ShouldCheckForExistingCopy, Is.True);
+		}
+
 		private static HgRepository MakeRepositoryWithHistory(string folder)
 		{
 			var file = Path.Combine(folder, "test.txt");
