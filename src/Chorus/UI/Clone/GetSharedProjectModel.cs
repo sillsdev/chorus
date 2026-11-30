@@ -19,10 +19,13 @@ namespace Chorus.UI.Clone
 		public ExtantRepoSource RepositorySource { get; set; }
 
 		/// <summary>
-		/// When true, getting a project from the Internet that is already on this computer offers
-		/// to open the copy already here or to get a separate practice copy, checking before the
-		/// download where the server allows; <see cref="CloneResult.ExistingCopyChoice"/> reports
-		/// the answer. When false (the default), such a download is deleted after a warning.
+		/// When true, getting a project that is already on this computer offers to open the copy
+		/// already here or to get a separate practice copy, instead of deleting the download after
+		/// a warning (the default, when false). From the Internet this is asked before the download
+		/// where the server allows; otherwise, as for a Chorus Hub download, once the download has
+		/// arrived. <see cref="CloneResult.ExistingCopyChoice"/> reports the answer, and the client
+		/// must act on it: for <see cref="ExistingCopyChoice.MakePracticeCopy"/> the returned folder
+		/// still holds the shared history, which the client must remove so nothing is shared.
 		/// </summary>
 		public bool OfferExistingCopyChoice { get; set; }
 

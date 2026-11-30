@@ -178,7 +178,7 @@ namespace Chorus.UI.Clone
 				_model.CleanUpAfterErrorOrCancel();
 				_statusProgress.Reset();
 			}
-			else if (e.Result is IReadOnlyList<string> existingCopies)
+			else if (e.Error == null && e.Result is IReadOnlyList<string> existingCopies)
 			{
 				AskAboutExistingCopy(existingCopies);
 			}
@@ -193,6 +193,9 @@ namespace Chorus.UI.Clone
 			if (_model.ShouldCheckForExistingCopy)
 			{
 				var existingCopies = _model.FindExistingCopiesOfRemote();
+				// Cancelled during the check: stop here, and the completed handler reports the cancel.
+				if (_model.CancelRequested)
+					return;
 				if (existingCopies.Count > 0)
 				{
 					// Stop before downloading; the UI thread asks the user what to do.

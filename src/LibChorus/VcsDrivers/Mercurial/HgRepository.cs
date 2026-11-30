@@ -417,12 +417,18 @@ namespace Chorus.VcsDrivers.Mercurial
 			try
 			{
 				var uri = source.GetPotentialRepoUri(null, null, progress);
-				var runner = new HgRepository(workingDirectory, progress);
-				var proxy = GetIsLocalUri(uri) ? string.Empty : runner.GetProxyConfigParameterString(uri);
-				var result = runner.ExecuteErrorsOk(
-					"identify -r 0 --id --debug " + proxy + " " + SurroundWithQuotes(uri),
-					SecondsBeforeTimeoutOnRemoteIdentifier);
-				return result.ExitCode == 0 ? ParseFullIdentifier(result.StandardOutput) : null;
+				var proxy = GetIsLocalUri(uri) ? string.Empty
+					: new HgRepository(workingDirectory, progress).GetProxyConfigParameterString(uri);
+				var command = "hg identify -r 0 --id --debug " + proxy + " " + SurroundWithQuotes(uri);
+				progress.WriteVerbose("Executing: " + ServerSettingsModel.RemovePasswordForLog(command));
+				// Run directly rather than through ExecuteErrorsOk, which logs the --debug output; that output names the user.
+				var result = HgRunner.Run(command, workingDirectory, SecondsBeforeTimeoutOnRemoteIdentifier, progress);
+				if (result.UserCancelled || result.DidTimeOut || result.ExitCode != 0)
+				{
+					progress.WriteVerbose("The server did not give the repository identifier (exit code " + result.ExitCode + ").");
+					return null;
+				}
+				return ParseFullIdentifier(result.StandardOutput);
 			}
 			catch (Exception error)
 			{

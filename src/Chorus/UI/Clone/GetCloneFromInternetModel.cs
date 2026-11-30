@@ -100,6 +100,8 @@ namespace Chorus.UI.Clone
 		public void Click_FixSettingsButton()
 		{
 			_progress.CancelRequested = false;
+			// The user may now ask for a different project, so an earlier existing-copy answer no longer applies.
+			RecordExistingCopyChoice(ExistingCopyChoice.None, null);
 		}
 
 		/// <summary>
@@ -107,6 +109,9 @@ namespace Chorus.UI.Clone
 		/// <see cref="GetSharedProjectModel.ExtantRepoCopies"/>. When set, the dialog asks the
 		/// server for the repository's identifier before downloading, and offers
 		/// <see cref="Chorus.ExistingCopyChoice"/> if a copy is found. Null leaves the download as it was.
+		/// A caller that sets this must read <see cref="ExistingCopyChoice"/> once the dialog closes:
+		/// for <see cref="Chorus.ExistingCopyChoice.OpenExistingCopy"/> the dialog closes with OK but
+		/// nothing was downloaded, and <see cref="ChosenExistingCopy"/> names the copy to open.
 		/// </summary>
 		public Dictionary<string, List<string>> ExistingCopies { get; set; }
 
