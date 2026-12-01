@@ -22,15 +22,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - [SIL.Chorus] Add ability to clone project without direct user interaction
 - Add L10NSharp.Windows.Forms dependency for version 10.0.0-*
 - [SIL.Chorus] Add `GetSharedProjectModel.OfferExistingCopyChoice`: getting a project that is already on this computer
-  offers to open the existing copy or to get a separate practice copy, instead of deleting the download. From the
-  Internet, where the server allows, this is asked before downloading; otherwise once the download arrives. The client
-  must act on the answer, removing the shared history from a practice copy (LT-22713)
+  offers to open the existing copy, or to get a separate copy with or without Send/Receive, instead of deleting the
+  download. From the Internet, where the server allows, this is asked before downloading; otherwise once the download
+  arrives. The client must act on the answer, removing the shared history from a copy without Send/Receive (LT-22713)
+- [SIL.Chorus] Add `GetSharedProjectModel.ReasonCopyCannotBeReplaced`: when a client sets it, the choice also offers to
+  replace an existing copy with the download, which the client then does (LT-22713)
 - [SIL.Chorus] Add `ExistingCopyChoiceDialog`, and `GetCloneFromInternetModel.ExistingCopies`, `ExistingCopiesFolder`,
-  `ExistingCopyChoice` and `ChosenExistingCopy` for the check before downloading
+  `ReasonCopyCannotBeReplaced`, `ExistingCopyChoice` and `ChosenExistingCopy` for the check before downloading
 - [SIL.Chorus] Add `GetSharedProjectModel.ExtantRepoCopies`, which lists every local copy of each repository
 - [SIL.Chorus.LibChorus] Add `HgRepository.GetRemoteIdentifier` and `HgRepository.SecondsBeforeTimeoutOnRemoteIdentifier`
-- [SIL.Chorus.LibChorus] Add the `ExistingCopyChoice` enum, `CloneResult.ExistingCopyChoice` and a `CloneResult`
-  constructor that takes it
+- [SIL.Chorus.LibChorus] Add the `ExistingCopyChoice` enum, `CloneResult.ExistingCopyChoice` and
+  `CloneResult.ChosenExistingCopy`, and `CloneResult` constructors that take them
 
 ### Changed
 

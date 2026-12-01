@@ -209,13 +209,15 @@ namespace Chorus.UI.Clone
 
 		/// <summary>
 		/// Asks the user what to do about a copy of the project that is already on this computer:
-		/// open it (nothing is downloaded), download a practice copy, or go back to the settings.
+		/// open it (nothing is downloaded); download a copy to replace it or to keep separately; or
+		/// go back to the settings.
 		/// </summary>
 		private void AskAboutExistingCopy(IReadOnlyList<string> existingCopies)
 		{
 			ExistingCopyChoice choice;
 			string chosenCopy;
-			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies, _model.ExistingCopiesFolder))
+			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies, _model.ExistingCopiesFolder,
+				_model.ReasonCopyCannotBeReplaced))
 			{
 				choiceDialog.ShowDialog(this);
 				choice = choiceDialog.Choice;
@@ -224,17 +226,17 @@ namespace Chorus.UI.Clone
 
 			switch (choice)
 			{
+				case ExistingCopyChoice.None:
+					UpdateDisplay(State.AskingUserForURL);
+					break;
 				case ExistingCopyChoice.OpenExistingCopy:
 					_model.RecordExistingCopyChoice(choice, chosenCopy);
 					DialogResult = DialogResult.OK;
 					Close();
 					break;
-				case ExistingCopyChoice.MakePracticeCopy:
-					_model.RecordExistingCopyChoice(choice, null);
-					StartClone();
-					break;
 				default:
-					UpdateDisplay(State.AskingUserForURL);
+					_model.RecordExistingCopyChoice(choice, chosenCopy);
+					StartClone();
 					break;
 			}
 		}

@@ -12,23 +12,34 @@ namespace Chorus.UI.Clone
 {
 	/// <summary>
 	/// Tells the user that the project they are getting is already on this computer, lists every
-	/// copy, and asks whether to open one of those copies or to get a separate practice copy.
+	/// copy, and asks whether to open one of those copies, replace it with a fresh download (when
+	/// the client allows), or get a separate copy, with or without Send/Receive.
 	/// </summary>
 	public class ExistingCopyChoiceDialog : Form
 	{
 		private const int MaxVisibleCopies = 5;
 		private readonly ListView _copiesList;
 		private readonly RadioButton _openCopyButton;
-		private readonly RadioButton _practiceCopyButton;
+		private readonly RadioButton _replaceCopyButton;
+		private readonly Label _replaceCopyDetail;
+		private readonly string _replaceCopyDetailText;
+		private readonly RadioButton _separateCopyButton;
+		private readonly CheckBox _withoutSendReceiveBox;
+		private readonly Func<string, string> _reasonCopyCannotBeReplaced;
 
 		/// <param name="existingCopies">Full paths of the folders that hold the repository; at least one.</param>
 		/// <param name="projectsFolder">The folder that was searched for the copies. Each copy is listed
 		/// under the name of the project folder inside it that holds the copy; when null, or when a copy
 		/// is not inside it, under the copy's own folder name.</param>
-		public ExistingCopyChoiceDialog(IReadOnlyList<string> existingCopies, string projectsFolder = null)
+		/// <param name="reasonCopyCannotBeReplaced">When set, the dialog also offers to replace the chosen
+		/// copy; returns null when a copy can be replaced, or why not. When null, replacing is not offered.</param>
+		public ExistingCopyChoiceDialog(IReadOnlyList<string> existingCopies, string projectsFolder = null,
+			Func<string, string> reasonCopyCannotBeReplaced = null)
 		{
 			if (existingCopies == null || existingCopies.Count == 0)
 				throw new ArgumentException("At least one existing copy is required.", nameof(existingCopies));
+			_reasonCopyCannotBeReplaced = reasonCopyCannotBeReplaced;
+			var offerReplace = reasonCopyCannotBeReplaced != null;
 
 			Text = LocalizationManager.GetString("ExistingCopyChoiceDialog.Title",
 				"You already have this project");
@@ -58,8 +69,11 @@ namespace Chorus.UI.Clone
 				Text = existingCopies.Count == 1
 					? LocalizationManager.GetString("ExistingCopyChoiceDialog.OneCopy",
 						"This project is already on this computer:")
-					: LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralCopies",
-						"This project is already on this computer, in more than one place. Choose the copy to open:")
+					: offerReplace
+						? LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralCopiesOpenOrReplace",
+							"This project is already on this computer, in more than one place. Choose the copy to open or replace:")
+						: LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralCopies",
+							"This project is already on this computer, in more than one place. Choose the copy to open:")
 			});
 
 			_copiesList = new ListView
@@ -98,16 +112,47 @@ namespace Chorus.UI.Clone
 					"What would you like to do?")
 			});
 
+			// With several copies listed, the options act on the one chosen in the list.
+			var severalCopies = existingCopies.Count > 1;
 			_openCopyButton = AddChoice(layout,
-				LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopy", "Open my copy"),
+				severalCopies
+					? LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenSelectedCopy", "Open the selected copy")
+					: LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopy", "Open my copy"),
 				LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopyDetail",
-					"Nothing is downloaded. Afterwards, use Send/Receive to get your team's latest changes."));
+					"Nothing is downloaded. Afterwards, use Send/Receive to get your team's latest changes."), out _);
 			_openCopyButton.Checked = true;
-			_practiceCopyButton = AddChoice(layout,
-				LocalizationManager.GetString("ExistingCopyChoiceDialog.PracticeCopy", "Get a separate practice copy"),
-				LocalizationManager.GetString("ExistingCopyChoiceDialog.PracticeCopyDetail",
-					"Changes you make in the practice copy are NOT shared with your team."));
-			_openCopyButton.CheckedChanged += (sender, args) => _copiesList.Enabled = _openCopyButton.Checked;
+			if (offerReplace)
+			{
+				_replaceCopyDetailText = LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceCopyDetail",
+					"Downloads a fresh copy to use instead of yours. Changes in your copy that you haven't sent with Send/Receive will be lost.");
+				_replaceCopyButton = AddChoice(layout,
+					severalCopies
+						? LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceSelectedCopy", "Replace the selected copy")
+						: LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceCopy", "Replace my copy"),
+					_replaceCopyDetailText, out _replaceCopyDetail);
+			}
+			_separateCopyButton = AddChoice(layout,
+				LocalizationManager.GetString("ExistingCopyChoiceDialog.SeparateCopy", "Get a separate copy"),
+				LocalizationManager.GetString("ExistingCopyChoiceDialog.SeparateCopyDetail",
+					"Only if you know you need a second copy: both use Send/Receive, so working in the wrong one can lose changes."),
+				out _);
+			_withoutSendReceiveBox = new CheckBox
+			{
+				Text = LocalizationManager.GetString("ExistingCopyChoiceDialog.WithoutSendReceive",
+					"Disable Send/Receive for this copy"),
+				AutoSize = true,
+				Margin = new Padding(20, 0, 0, 0)
+			};
+			layout.Controls.Add(_withoutSendReceiveBox);
+			layout.Controls.Add(DetailLabel(LocalizationManager.GetString("ExistingCopyChoiceDialog.WithoutSendReceiveDetail",
+				"For practice: changes you make in this copy are not shared with your team."), 38));
+
+			_openCopyButton.CheckedChanged += (sender, args) => UpdateChoiceControls();
+			if (_replaceCopyButton != null)
+				_replaceCopyButton.CheckedChanged += (sender, args) => UpdateChoiceControls();
+			_separateCopyButton.CheckedChanged += (sender, args) => UpdateChoiceControls();
+			_copiesList.SelectedIndexChanged += (sender, args) => UpdateChoiceControls();
+			UpdateChoiceControls();
 
 			var buttons = new FlowLayoutPanel
 			{
@@ -139,6 +184,31 @@ namespace Chorus.UI.Clone
 
 		/// <summary>The list of copies, for tests that check every copy is visible.</summary>
 		internal ListView CopiesList => _copiesList;
+
+		/// <summary>The choices and the Send/Receive box, for tests.</summary>
+		internal RadioButton OpenCopyButton => _openCopyButton;
+		internal RadioButton ReplaceCopyButton => _replaceCopyButton;
+		internal Label ReplaceCopyDetail => _replaceCopyDetail;
+		internal RadioButton SeparateCopyButton => _separateCopyButton;
+		internal CheckBox WithoutSendReceiveBox => _withoutSendReceiveBox;
+
+		/// <summary>
+		/// Keeps the controls consistent with the chosen option and copy: the list applies to
+		/// opening or replacing, the Send/Receive box to a separate copy, and replacing is offered
+		/// only for a copy the client says can be replaced, with its reason shown otherwise.
+		/// </summary>
+		private void UpdateChoiceControls()
+		{
+			_copiesList.Enabled = !_separateCopyButton.Checked;
+			_withoutSendReceiveBox.Enabled = _separateCopyButton.Checked;
+			if (_replaceCopyButton == null)
+				return;
+			var reason = _reasonCopyCannotBeReplaced(ChosenCopy);
+			_replaceCopyButton.Enabled = reason == null;
+			_replaceCopyDetail.Text = reason ?? _replaceCopyDetailText;
+			if (reason != null && _replaceCopyButton.Checked)
+				_openCopyButton.Checked = true;
+		}
 
 		/// <inheritdoc />
 		protected override void OnLoad(EventArgs e)
@@ -179,11 +249,20 @@ namespace Chorus.UI.Clone
 			{
 				if (DialogResult != DialogResult.OK)
 					return ExistingCopyChoice.None;
-				return _openCopyButton.Checked ? ExistingCopyChoice.OpenExistingCopy : ExistingCopyChoice.MakePracticeCopy;
+				if (_openCopyButton.Checked)
+					return ExistingCopyChoice.OpenExistingCopy;
+				if (_replaceCopyButton != null && _replaceCopyButton.Checked)
+					return ExistingCopyChoice.ReplaceExistingCopy;
+				return _withoutSendReceiveBox.Checked
+					? ExistingCopyChoice.MakeSeparateCopyWithoutSendReceive
+					: ExistingCopyChoice.MakeSeparateCopy;
 			}
 		}
 
-		/// <summary>The full path of the copy chosen for <see cref="ExistingCopyChoice.OpenExistingCopy"/>.</summary>
+		/// <summary>
+		/// The full path of the copy chosen in the list, which <see cref="ExistingCopyChoice.OpenExistingCopy"/>
+		/// opens and <see cref="ExistingCopyChoice.ReplaceExistingCopy"/> replaces.
+		/// </summary>
 		public string ChosenCopy => _copiesList.SelectedItems.Count > 0
 			? (string)_copiesList.SelectedItems[0].Tag
 			: (string)_copiesList.Items[0].Tag;
@@ -227,19 +306,25 @@ namespace Chorus.UI.Clone
 			}
 		}
 
-		private static RadioButton AddChoice(TableLayoutPanel layout, string choice, string detail)
+		private static RadioButton AddChoice(TableLayoutPanel layout, string choice, string detail, out Label detailLabel)
 		{
 			var button = new RadioButton { Text = choice, AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
 			layout.Controls.Add(button);
-			layout.Controls.Add(new Label
+			detailLabel = DetailLabel(detail, 20);
+			layout.Controls.Add(detailLabel);
+			return button;
+		}
+
+		private static Label DetailLabel(string detail, int indent)
+		{
+			return new Label
 			{
 				Text = detail,
 				AutoSize = true,
-				MaximumSize = new Size(460, 0),
+				MaximumSize = new Size(480 - indent, 0),
 				ForeColor = SystemColors.GrayText,
-				Margin = new Padding(20, 0, 0, 4)
-			});
-			return button;
+				Margin = new Padding(indent, 0, 0, 4)
+			};
 		}
 	}
 }

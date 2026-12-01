@@ -121,10 +121,20 @@ namespace Chorus.UI.Clone
 		/// </summary>
 		public string ExistingCopiesFolder { get; set; }
 
+		/// <summary>
+		/// When set, the choice also offers to replace a copy, as
+		/// <see cref="GetSharedProjectModel.ReasonCopyCannotBeReplaced"/> describes.
+		/// </summary>
+		public Func<string, string> ReasonCopyCannotBeReplaced { get; set; }
+
 		/// <summary>The user's answer when a copy was found; <see cref="Chorus.ExistingCopyChoice.None"/> otherwise.</summary>
 		public ExistingCopyChoice ExistingCopyChoice { get; private set; }
 
-		/// <summary>The full path of the copy to open, for <see cref="Chorus.ExistingCopyChoice.OpenExistingCopy"/>.</summary>
+		/// <summary>
+		/// The full path of the copy to open or to replace, for
+		/// <see cref="Chorus.ExistingCopyChoice.OpenExistingCopy"/> and
+		/// <see cref="Chorus.ExistingCopyChoice.ReplaceExistingCopy"/>; null otherwise.
+		/// </summary>
 		public string ChosenExistingCopy { get; private set; }
 
 		/// <summary>True when the repository should be checked for an existing copy before it is downloaded.</summary>
@@ -147,13 +157,14 @@ namespace Chorus.UI.Clone
 		}
 
 		/// <summary>
-		/// Records the user's answer. A practice copy downloads under the name the user gave,
-		/// which is already checked not to be in use.
+		/// Records the user's answer. Anything downloaded goes under the name the user gave, which
+		/// is already checked not to be in use, even when it will replace a copy.
 		/// </summary>
 		internal void RecordExistingCopyChoice(ExistingCopyChoice choice, string chosenCopy)
 		{
 			ExistingCopyChoice = choice;
-			ChosenExistingCopy = choice == ExistingCopyChoice.OpenExistingCopy ? chosenCopy : null;
+			ChosenExistingCopy = choice == ExistingCopyChoice.OpenExistingCopy
+				|| choice == ExistingCopyChoice.ReplaceExistingCopy ? chosenCopy : null;
 		}
 	}
 }

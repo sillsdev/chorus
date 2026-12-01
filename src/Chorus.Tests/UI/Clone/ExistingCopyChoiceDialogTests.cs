@@ -82,6 +82,87 @@ namespace Chorus.Tests.UI.Clone
 		}
 
 		[Test]
+		public void Choice_WithoutAReplaceCheck_OffersOpenOrASeparateCopyWithOrWithoutSendReceive()
+		{
+			using (var projectsFolder = new TemporaryFolder("ExistingCopyChoiceDialogTests"))
+			using (var dialog = ShowOffScreen(new[] { MakeCopy(projectsFolder, "Zhire") }, projectsFolder.Path, null))
+			{
+				Assert.That(dialog.ReplaceCopyButton, Is.Null, "replacing is offered only when the client says which copies can be");
+				Assert.That(dialog.OpenCopyButton.Text, Is.EqualTo("Open my copy"));
+				Assert.That(dialog.OpenCopyButton.Checked, Is.True);
+				Assert.That(dialog.WithoutSendReceiveBox.Enabled, Is.False);
+
+				dialog.SeparateCopyButton.Checked = true;
+				Assert.That(dialog.WithoutSendReceiveBox.Enabled, Is.True);
+				Assert.That(dialog.CopiesList.Enabled, Is.False, "the list chooses a copy to open or replace");
+				dialog.DialogResult = DialogResult.OK;
+				Assert.That(dialog.Choice, Is.EqualTo(ExistingCopyChoice.MakeSeparateCopy));
+
+				dialog.WithoutSendReceiveBox.Checked = true;
+				Assert.That(dialog.Choice, Is.EqualTo(ExistingCopyChoice.MakeSeparateCopyWithoutSendReceive));
+
+				dialog.OpenCopyButton.Checked = true;
+				Assert.That(dialog.Choice, Is.EqualTo(ExistingCopyChoice.OpenExistingCopy),
+					"the Send/Receive box applies only to a separate copy");
+			}
+		}
+
+		[Test]
+		public void ReplaceCopy_FollowsTheChosenCopyAndShowsWhyOneCannotBeReplaced()
+		{
+			using (var projectsFolder = new TemporaryFolder("ExistingCopyChoiceDialogTests"))
+			{
+				var openInFieldWorks = MakeCopy(projectsFolder, "Zhire", new DateTime(2026, 3, 5));
+				var replaceable = MakeCopy(projectsFolder, "Zhire old", new DateTime(2026, 3, 4));
+				const string reason = "Close this project in FieldWorks first.";
+				using (var dialog = ShowOffScreen(new[] { openInFieldWorks, replaceable }, projectsFolder.Path,
+					copy => copy == openInFieldWorks ? reason : null))
+				{
+					Assume.That(dialog.ChosenCopy, Is.EqualTo(openInFieldWorks), "the newest copy is chosen first");
+					Assert.That(dialog.OpenCopyButton.Text, Is.EqualTo("Open the selected copy"));
+					Assert.That(dialog.ReplaceCopyButton.Text, Is.EqualTo("Replace the selected copy"));
+					Assert.That(dialog.ReplaceCopyButton.Enabled, Is.False);
+					Assert.That(dialog.ReplaceCopyDetail.Text, Is.EqualTo(reason));
+
+					dialog.CopiesList.Items[1].Selected = true;
+					Assert.That(dialog.ReplaceCopyButton.Enabled, Is.True);
+					Assert.That(dialog.ReplaceCopyDetail.Text, Is.Not.EqualTo(reason));
+					dialog.ReplaceCopyButton.Checked = true;
+					dialog.DialogResult = DialogResult.OK;
+					Assert.That(dialog.Choice, Is.EqualTo(ExistingCopyChoice.ReplaceExistingCopy));
+					Assert.That(dialog.ChosenCopy, Is.EqualTo(replaceable));
+
+					dialog.CopiesList.Items[0].Selected = true;
+					Assert.That(dialog.Choice, Is.EqualTo(ExistingCopyChoice.OpenExistingCopy),
+						"choosing a copy that cannot be replaced falls back to opening it");
+				}
+			}
+		}
+
+		private static string MakeCopy(TemporaryFolder projectsFolder, string name, DateTime? changed = null)
+		{
+			var copy = Path.Combine(projectsFolder.Path, name);
+			Directory.CreateDirectory(copy);
+			var file = Path.Combine(copy, name + ".fwdata");
+			File.WriteAllText(file, "data");
+			if (changed.HasValue)
+				File.SetLastWriteTime(file, changed.Value);
+			return copy;
+		}
+
+		private static ExistingCopyChoiceDialog ShowOffScreen(string[] copies, string projectsFolder,
+			Func<string, string> reasonCopyCannotBeReplaced)
+		{
+			var dialog = new ExistingCopyChoiceDialog(copies, projectsFolder, reasonCopyCannotBeReplaced)
+			{
+				StartPosition = FormStartPosition.Manual,
+				Location = new Point(-4000, -4000)
+			};
+			dialog.Show();
+			return dialog;
+		}
+
+		[Test]
 		public void ProjectFolder_NamesTheProjectThatHoldsTheCopy()
 		{
 			var projectsFolder = Path.Combine(Path.GetTempPath(), "Projects");
