@@ -115,8 +115,9 @@ namespace Chorus.Tests.UI.Clone
 			}
 		}
 
-		[Test]
-		public void ResolveDownloadedCopy_MakePracticeCopy_KeepsTheDownloadUnderTheUsersName()
+		[TestCase(ExistingCopyChoice.MakeSeparateCopy)]
+		[TestCase(ExistingCopyChoice.MakeSeparateCopyWithoutSendReceive)]
+		public void ResolveDownloadedCopy_SeparateCopy_KeepsTheDownloadUnderTheUsersName(ExistingCopyChoice choice)
 		{
 			using (var parentFolder = new TemporaryFolder("parentFolder"))
 			using (var download = new TemporaryFolder(parentFolder, "Zhire1"))
@@ -124,15 +125,38 @@ namespace Chorus.Tests.UI.Clone
 				var downloadedFile = Path.Combine(download.Path, "data.txt");
 				File.WriteAllText(downloadedFile, "downloaded");
 
-				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path,
-					ExistingCopyChoice.MakePracticeCopy, null);
+				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path, choice, null);
 
 				Assert.That(result.CloneStatus, Is.EqualTo(CloneStatus.Created));
-				Assert.That(result.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.MakePracticeCopy));
+				Assert.That(result.ExistingCopyChoice, Is.EqualTo(choice));
 				Assert.That(result.ActualLocation, Is.EqualTo(download.Path));
+				Assert.That(result.ChosenExistingCopy, Is.Null);
 				Assert.That(downloadedFile, Does.Exist);
 				Assert.That(Directory.GetDirectories(parentFolder.Path), Is.EqualTo(new[] { download.Path }),
 					"the download is not moved or copied anywhere else");
+			}
+		}
+
+		// Chorus keeps both copies; the client does the replacing.
+		[Test]
+		public void ResolveDownloadedCopy_ReplaceExistingCopy_KeepsBothAndNamesTheCopyToReplace()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var existingCopy = new TemporaryFolder(parentFolder, "Zhire"))
+			using (var download = new TemporaryFolder(parentFolder, "Zhire1"))
+			{
+				File.WriteAllText(Path.Combine(existingCopy.Path, "data.txt"), "mine");
+				File.WriteAllText(Path.Combine(download.Path, "data.txt"), "downloaded");
+
+				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path,
+					ExistingCopyChoice.ReplaceExistingCopy, existingCopy.Path);
+
+				Assert.That(result.CloneStatus, Is.EqualTo(CloneStatus.Created));
+				Assert.That(result.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.ReplaceExistingCopy));
+				Assert.That(result.ActualLocation, Is.EqualTo(download.Path));
+				Assert.That(result.ChosenExistingCopy, Is.EqualTo(existingCopy.Path));
+				Assert.That(Path.Combine(existingCopy.Path, "data.txt"), Does.Exist);
+				Assert.That(Path.Combine(download.Path, "data.txt"), Does.Exist);
 			}
 		}
 
@@ -174,36 +198,40 @@ namespace Chorus.Tests.UI.Clone
 			}
 		}
 
-		[Test]
-		public void RecordExistingCopyChoice_PracticeCopy_KeepsTheUsersNameAndStopsChecking()
+		[TestCase(ExistingCopyChoice.OpenExistingCopy, true)]
+		[TestCase(ExistingCopyChoice.ReplaceExistingCopy, true)]
+		[TestCase(ExistingCopyChoice.MakeSeparateCopy, false)]
+		[TestCase(ExistingCopyChoice.MakeSeparateCopyWithoutSendReceive, false)]
+		public void RecordExistingCopyChoice_KeepsTheUsersNameAndStopsChecking(ExistingCopyChoice choice, bool namesTheCopy)
 		{
 			var model = new GetCloneFromInternetModel(Path.GetTempPath())
 			{
-				LocalFolderName = "Zhire practice",
+				LocalFolderName = "Zhire2",
 				ExistingCopies = new Dictionary<string, List<string>> { { "id", new List<string> { "C:\\Zhire" } } }
 			};
 
-			model.RecordExistingCopyChoice(ExistingCopyChoice.MakePracticeCopy, "C:\\Zhire");
+			model.RecordExistingCopyChoice(choice, "C:\\Zhire");
 
-			Assert.That(model.LocalFolderName, Is.EqualTo("Zhire practice"));
-			Assert.That(model.ChosenExistingCopy, Is.Null, "a practice copy opens nothing already here");
+			Assert.That(model.LocalFolderName, Is.EqualTo("Zhire2"));
+			Assert.That(model.ChosenExistingCopy, Is.EqualTo(namesTheCopy ? "C:\\Zhire" : null));
 			Assert.That(model.ShouldCheckForExistingCopy, Is.False);
 		}
 
 		// After a failed download the user can go back and ask for a different project.
 		[Test]
-		public void Click_FixSettingsButton_AfterAPracticeChoice_ForgetsTheChoiceAndChecksAgain()
+		public void Click_FixSettingsButton_AfterAChoice_ForgetsTheChoiceAndChecksAgain()
 		{
 			var model = new GetCloneFromInternetModel(Path.GetTempPath())
 			{
-				LocalFolderName = "Zhire practice",
+				LocalFolderName = "Zhire2",
 				ExistingCopies = new Dictionary<string, List<string>> { { "id", new List<string> { "C:\\Zhire" } } }
 			};
-			model.RecordExistingCopyChoice(ExistingCopyChoice.MakePracticeCopy, null);
+			model.RecordExistingCopyChoice(ExistingCopyChoice.ReplaceExistingCopy, "C:\\Zhire");
 
 			model.Click_FixSettingsButton();
 
 			Assert.That(model.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.None));
+			Assert.That(model.ChosenExistingCopy, Is.Null);
 			Assert.That(model.ShouldCheckForExistingCopy, Is.True);
 		}
 

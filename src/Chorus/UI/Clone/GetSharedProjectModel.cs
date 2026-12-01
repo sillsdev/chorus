@@ -20,14 +20,23 @@ namespace Chorus.UI.Clone
 
 		/// <summary>
 		/// When true, getting a project that is already on this computer offers to open the copy
-		/// already here or to get a separate practice copy, instead of deleting the download after
-		/// a warning (the default, when false). From the Internet this is asked before the download
-		/// where the server allows; otherwise, as for a Chorus Hub download, once the download has
-		/// arrived. <see cref="CloneResult.ExistingCopyChoice"/> reports the answer, and the client
-		/// must act on it: for <see cref="ExistingCopyChoice.MakePracticeCopy"/> the returned folder
-		/// still holds the shared history, which the client must remove so nothing is shared.
+		/// already here or to get a separate copy, with or without Send/Receive, instead of
+		/// deleting the download after a warning (the default, when false). From the Internet this
+		/// is asked before the download where the server allows; otherwise, as for a Chorus Hub
+		/// download, once the download has arrived. <see cref="CloneResult.ExistingCopyChoice"/>
+		/// reports the answer, and the client must act on it as each
+		/// <see cref="ExistingCopyChoice"/> value describes.
 		/// </summary>
 		public bool OfferExistingCopyChoice { get; set; }
+
+		/// <summary>
+		/// When set, with <see cref="OfferExistingCopyChoice"/>, the choice also offers to replace
+		/// a copy with a fresh download (<see cref="ExistingCopyChoice.ReplaceExistingCopy"/>).
+		/// Called with each copy's repository folder; returns null when that copy can be replaced,
+		/// or a short sentence telling the user why not, shown in place of the option's
+		/// description. When null, replacing is not offered.
+		/// </summary>
+		public Func<string, string> ReasonCopyCannotBeReplaced { get; set; }
 
 		/// <summary>
 		/// Get a teammate's shared project from the specified source.
@@ -91,6 +100,7 @@ namespace Chorus.UI.Clone
 
 			var result = new CloneResult(null, CloneStatus.NotCreated);
 			var choiceBeforeDownload = ExistingCopyChoice.None;
+			string copyChosenBeforeDownload = null;
 
 			// Select basic source type.
 			using (var getSharedProjectDlg = new GetSharedProjectDlg())
@@ -111,12 +121,14 @@ namespace Chorus.UI.Clone
 						{
 							LocalFolderName = preferredClonedFolderName,
 							ExistingCopies = OfferExistingCopyChoice ? existingCopies : null,
-							ExistingCopiesFolder = baseProjectDirInWhichToSearchForRepositories
+							ExistingCopiesFolder = baseProjectDirInWhichToSearchForRepositories,
+							ReasonCopyCannotBeReplaced = ReasonCopyCannotBeReplaced
 						};
 					using (var cloneFromInternetDialog = new GetCloneFromInternetDialog(cloneFromInternetModel))
 					{
 						var dialogResult = cloneFromInternetDialog.ShowDialog(parent);
 						choiceBeforeDownload = cloneFromInternetModel.ExistingCopyChoice;
+						copyChosenBeforeDownload = cloneFromInternetModel.ChosenExistingCopy;
 						if (dialogResult == DialogResult.OK && choiceBeforeDownload == ExistingCopyChoice.OpenExistingCopy)
 						{
 							return new CloneResult(cloneFromInternetModel.ChosenExistingCopy, CloneStatus.Created,
@@ -159,9 +171,9 @@ namespace Chorus.UI.Clone
 			}
 			if (result.CloneStatus != CloneStatus.Created)
 				return result;
-			// The user already chose a practice copy, knowing they had this project.
-			if (choiceBeforeDownload == ExistingCopyChoice.MakePracticeCopy)
-				return new CloneResult(result.ActualLocation, CloneStatus.Created, ExistingCopyChoice.MakePracticeCopy);
+			// The user already chose what this download is for, knowing they had this project.
+			if (choiceBeforeDownload != ExistingCopyChoice.None)
+				return new CloneResult(result.ActualLocation, CloneStatus.Created, choiceBeforeDownload, copyChosenBeforeDownload);
 
 			// The server could not say what it held before the download, so check what arrived.
 			var identifier = new HgRepository(result.ActualLocation, new NullProgress()).Identifier;
@@ -176,7 +188,8 @@ namespace Chorus.UI.Clone
 				return new CloneResult(null, CloneStatus.NotCreated);
 			}
 
-			using (var choiceDialog = new ExistingCopyChoiceDialog(copiesOfThisRepo, baseProjectDirInWhichToSearchForRepositories))
+			using (var choiceDialog = new ExistingCopyChoiceDialog(copiesOfThisRepo, baseProjectDirInWhichToSearchForRepositories,
+				ReasonCopyCannotBeReplaced))
 			{
 				choiceDialog.ShowDialog(parent);
 				return ResolveDownloadedCopy(result.ActualLocation, choiceDialog.Choice, choiceDialog.ChosenCopy);
@@ -185,8 +198,9 @@ namespace Chorus.UI.Clone
 
 		/// <summary>
 		/// Applies the user's answer to a download that turned out to be a project already on this
-		/// computer: opening the existing copy deletes the download, a practice copy keeps it where
-		/// it is, under the name the user gave, and no choice (cancel) deletes it.
+		/// computer: opening the existing copy deletes the download; replacing a copy or keeping a
+		/// separate one keeps the download where it is, under the name the user gave; and no choice
+		/// (cancel) deletes it.
 		/// </summary>
 		internal static CloneResult ResolveDownloadedCopy(string downloadedFolder, ExistingCopyChoice choice, string chosenCopy)
 		{
@@ -194,9 +208,12 @@ namespace Chorus.UI.Clone
 			{
 				case ExistingCopyChoice.OpenExistingCopy:
 					Directory.Delete(downloadedFolder, true);
-					return new CloneResult(chosenCopy, CloneStatus.Created, ExistingCopyChoice.OpenExistingCopy);
-				case ExistingCopyChoice.MakePracticeCopy:
-					return new CloneResult(downloadedFolder, CloneStatus.Created, ExistingCopyChoice.MakePracticeCopy);
+					return new CloneResult(chosenCopy, CloneStatus.Created, ExistingCopyChoice.OpenExistingCopy, chosenCopy);
+				case ExistingCopyChoice.ReplaceExistingCopy:
+					return new CloneResult(downloadedFolder, CloneStatus.Created, choice, chosenCopy);
+				case ExistingCopyChoice.MakeSeparateCopy:
+				case ExistingCopyChoice.MakeSeparateCopyWithoutSendReceive:
+					return new CloneResult(downloadedFolder, CloneStatus.Created, choice);
 				default:
 					Directory.Delete(downloadedFolder, true);
 					return new CloneResult(null, CloneStatus.Cancelled);
