@@ -137,8 +137,7 @@ namespace Chorus.UI.Clone
 			var oldPass = model.Password;
 			model.Username = username;
 			model.Password = password;
-			model.CustomUrl = projectUri;
-			model.IsCustomUrl = true;
+			model.SetCustomUrl(projectUri);
 			model.LocalFolderName = projectName;
 
 			using (var dialog = new GetCloneFromInternetDialog(model))

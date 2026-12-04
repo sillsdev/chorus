@@ -155,7 +155,7 @@ namespace LibChorus.IntegrationTests
 			return repo;
 		}
 
-		private static RepositoryAddress Address(string url) => RepositoryAddress.Create("hgresume", url);
+		private static RepositoryAddress Address(string url) => new HttpRepositoryPath("hgresume", url, false, HgTransportKind.Resumable);
 
 		/// <summary>random bytes don't compress, so the bundle stays about as big as the file</summary>
 		private static void AddRandomFile(HgRepository repo, string name, int size)
