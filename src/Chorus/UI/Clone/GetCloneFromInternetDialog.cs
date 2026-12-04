@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Threading;
@@ -177,6 +178,10 @@ namespace Chorus.UI.Clone
 				_model.CleanUpAfterErrorOrCancel();
 				_statusProgress.Reset();
 			}
+			else if (e.Error == null && e.Result is IReadOnlyList<string> existingCopies)
+			{
+				AskAboutExistingCopy(existingCopies);
+			}
 			else
 			{
 				UpdateDisplay(_model.SetRepositoryAddress() ? State.Success : State.Error);
@@ -185,7 +190,54 @@ namespace Chorus.UI.Clone
 
 		void _backgroundWorker_DoWork(object sender, DoWorkEventArgs e)
 		{
+			if (_model.ShouldCheckForExistingCopy)
+			{
+				var existingCopies = _model.FindExistingCopiesOfRemote();
+				// Cancelled during the check: stop here, and the completed handler reports the cancel.
+				if (_model.CancelRequested)
+					return;
+				if (existingCopies.Count > 0)
+				{
+					// Stop before downloading; the UI thread asks the user what to do.
+					e.Result = existingCopies;
+					return;
+				}
+			}
 			_model.DoClone();
+		}
+
+		/// <summary>
+		/// Asks the user what to do about a copy of the project that is already on this computer:
+		/// open it (nothing is downloaded); download a copy to replace it or to keep separately; or
+		/// go back to the settings.
+		/// </summary>
+		private void AskAboutExistingCopy(IReadOnlyList<string> existingCopies)
+		{
+			ExistingCopyChoice choice;
+			string chosenCopy;
+			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies, _model.ExistingCopiesFolder,
+				_model.ReasonCopyCannotBeReplaced))
+			{
+				choiceDialog.ShowDialog(this);
+				choice = choiceDialog.Choice;
+				chosenCopy = choiceDialog.ChosenCopy;
+			}
+
+			switch (choice)
+			{
+				case ExistingCopyChoice.None:
+					UpdateDisplay(State.AskingUserForURL);
+					break;
+				case ExistingCopyChoice.OpenExistingCopy:
+					_model.RecordExistingCopyChoice(choice, chosenCopy);
+					DialogResult = DialogResult.OK;
+					Close();
+					break;
+				default:
+					_model.RecordExistingCopyChoice(choice, chosenCopy);
+					StartClone();
+					break;
+			}
 		}
 
 		private void UpdateDisplay(State newState)

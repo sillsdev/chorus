@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using Chorus.UI.Clone;
 using Chorus.VcsDrivers.Mercurial;
@@ -71,6 +73,176 @@ namespace Chorus.Tests.UI.Clone
 				Assert.That(extantRepoIdentifiers, Does.ContainKey(repo.Identifier));
 				Assert.That(extantRepoIdentifiers[repo.Identifier], Is.EqualTo("childFolder"));
 			}
+		}
+
+		// LT-22713: the choice dialog must list every copy of the repository, not just one.
+		[Test]
+		public void ExtantRepoCopies_TwoCopiesOfOneRepository_ListsBoth()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var firstCopy = new TemporaryFolder(parentFolder, "firstCopy"))
+			using (var secondCopy = new TemporaryFolder(parentFolder, "secondCopy"))
+			{
+				var repo = MakeRepositoryWithHistory(firstCopy.Path);
+				HgHighLevel.MakeCloneFromLocalToUsb(firstCopy.Path, secondCopy.Path, new NullProgress());
+
+				var copies = GetSharedProjectModel.ExtantRepoCopies(parentFolder.Path, null);
+
+				Assert.That(copies.Keys, Is.EquivalentTo(new[] { repo.Identifier }));
+				Assert.That(copies[repo.Identifier], Is.EquivalentTo(new[] { firstCopy.Path, secondCopy.Path }));
+				Assert.That(GetSharedProjectModel.ExtantRepoIdentifiers(parentFolder.Path, null)[repo.Identifier],
+					Is.EqualTo(Path.GetFileName(copies[repo.Identifier].Last())),
+					"the single-name lookup still names the last copy found");
+			}
+		}
+
+		[Test]
+		public void ResolveDownloadedCopy_OpenExistingCopy_DeletesTheDownloadAndReturnsTheCopy()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var download = new TemporaryFolder(parentFolder, "Zhire1"))
+			{
+				File.WriteAllText(Path.Combine(download.Path, "data.txt"), "downloaded");
+				var existingCopy = Path.Combine(parentFolder.Path, "Zhire");
+
+				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path,
+					ExistingCopyChoice.OpenExistingCopy, existingCopy);
+
+				Assert.That(result.CloneStatus, Is.EqualTo(CloneStatus.Created));
+				Assert.That(result.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.OpenExistingCopy));
+				Assert.That(result.ActualLocation, Is.EqualTo(existingCopy));
+				Assert.That(download.Path, Does.Not.Exist);
+			}
+		}
+
+		[TestCase(ExistingCopyChoice.MakeSeparateCopy)]
+		[TestCase(ExistingCopyChoice.MakeSeparateCopyWithoutSendReceive)]
+		public void ResolveDownloadedCopy_SeparateCopy_KeepsTheDownloadUnderTheUsersName(ExistingCopyChoice choice)
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var download = new TemporaryFolder(parentFolder, "Zhire1"))
+			{
+				var downloadedFile = Path.Combine(download.Path, "data.txt");
+				File.WriteAllText(downloadedFile, "downloaded");
+
+				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path, choice, null);
+
+				Assert.That(result.CloneStatus, Is.EqualTo(CloneStatus.Created));
+				Assert.That(result.ExistingCopyChoice, Is.EqualTo(choice));
+				Assert.That(result.ActualLocation, Is.EqualTo(download.Path));
+				Assert.That(result.ChosenExistingCopy, Is.Null);
+				Assert.That(downloadedFile, Does.Exist);
+				Assert.That(Directory.GetDirectories(parentFolder.Path), Is.EqualTo(new[] { download.Path }),
+					"the download is not moved or copied anywhere else");
+			}
+		}
+
+		// Chorus keeps both copies; the client does the replacing.
+		[Test]
+		public void ResolveDownloadedCopy_ReplaceExistingCopy_KeepsBothAndNamesTheCopyToReplace()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var existingCopy = new TemporaryFolder(parentFolder, "Zhire"))
+			using (var download = new TemporaryFolder(parentFolder, "Zhire1"))
+			{
+				File.WriteAllText(Path.Combine(existingCopy.Path, "data.txt"), "mine");
+				File.WriteAllText(Path.Combine(download.Path, "data.txt"), "downloaded");
+
+				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path,
+					ExistingCopyChoice.ReplaceExistingCopy, existingCopy.Path);
+
+				Assert.That(result.CloneStatus, Is.EqualTo(CloneStatus.Created));
+				Assert.That(result.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.ReplaceExistingCopy));
+				Assert.That(result.ActualLocation, Is.EqualTo(download.Path));
+				Assert.That(result.ChosenExistingCopy, Is.EqualTo(existingCopy.Path));
+				Assert.That(Path.Combine(existingCopy.Path, "data.txt"), Does.Exist);
+				Assert.That(Path.Combine(download.Path, "data.txt"), Does.Exist);
+			}
+		}
+
+		[Test]
+		public void ResolveDownloadedCopy_NoChoice_DeletesTheDownloadAndCancels()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var download = new TemporaryFolder(parentFolder, "Zhire1"))
+			{
+				File.WriteAllText(Path.Combine(download.Path, "data.txt"), "downloaded");
+
+				var result = GetSharedProjectModel.ResolveDownloadedCopy(download.Path, ExistingCopyChoice.None, null);
+
+				Assert.That(result.CloneStatus, Is.EqualTo(CloneStatus.Cancelled));
+				Assert.That(result.ActualLocation, Is.Null);
+				Assert.That(download.Path, Does.Not.Exist);
+			}
+		}
+
+		[Test]
+		public void FindExistingCopiesOfRemote_RemoteIsAlreadyHere_ReturnsEveryCopy()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var remote = new TemporaryFolder("remote"))
+			using (var localCopy = new TemporaryFolder(parentFolder, "localCopy"))
+			{
+				var repo = MakeRepositoryWithHistory(remote.Path);
+				HgHighLevel.MakeCloneFromLocalToUsb(remote.Path, localCopy.Path, new NullProgress());
+				var model = new GetCloneFromInternetModel(parentFolder.Path)
+				{
+					IsCustomUrl = true,
+					CustomUrl = remote.Path,
+					ExistingCopies = GetSharedProjectModel.ExtantRepoCopies(parentFolder.Path, null)
+				};
+				Assume.That(model.ExistingCopies.Keys, Does.Contain(repo.Identifier));
+
+				Assert.That(model.ShouldCheckForExistingCopy, Is.True);
+				Assert.That(model.FindExistingCopiesOfRemote(), Is.EquivalentTo(new[] { localCopy.Path }));
+			}
+		}
+
+		[TestCase(ExistingCopyChoice.OpenExistingCopy, true)]
+		[TestCase(ExistingCopyChoice.ReplaceExistingCopy, true)]
+		[TestCase(ExistingCopyChoice.MakeSeparateCopy, false)]
+		[TestCase(ExistingCopyChoice.MakeSeparateCopyWithoutSendReceive, false)]
+		public void RecordExistingCopyChoice_KeepsTheUsersNameAndStopsChecking(ExistingCopyChoice choice, bool namesTheCopy)
+		{
+			var model = new GetCloneFromInternetModel(Path.GetTempPath())
+			{
+				LocalFolderName = "Zhire2",
+				ExistingCopies = new Dictionary<string, List<string>> { { "id", new List<string> { "C:\\Zhire" } } }
+			};
+
+			model.RecordExistingCopyChoice(choice, "C:\\Zhire");
+
+			Assert.That(model.LocalFolderName, Is.EqualTo("Zhire2"));
+			Assert.That(model.ChosenExistingCopy, Is.EqualTo(namesTheCopy ? "C:\\Zhire" : null));
+			Assert.That(model.ShouldCheckForExistingCopy, Is.False);
+		}
+
+		// After a failed download the user can go back and ask for a different project.
+		[Test]
+		public void Click_FixSettingsButton_AfterAChoice_ForgetsTheChoiceAndChecksAgain()
+		{
+			var model = new GetCloneFromInternetModel(Path.GetTempPath())
+			{
+				LocalFolderName = "Zhire2",
+				ExistingCopies = new Dictionary<string, List<string>> { { "id", new List<string> { "C:\\Zhire" } } }
+			};
+			model.RecordExistingCopyChoice(ExistingCopyChoice.ReplaceExistingCopy, "C:\\Zhire");
+
+			model.Click_FixSettingsButton();
+
+			Assert.That(model.ExistingCopyChoice, Is.EqualTo(ExistingCopyChoice.None));
+			Assert.That(model.ChosenExistingCopy, Is.Null);
+			Assert.That(model.ShouldCheckForExistingCopy, Is.True);
+		}
+
+		private static HgRepository MakeRepositoryWithHistory(string folder)
+		{
+			var file = Path.Combine(folder, "test.txt");
+			File.WriteAllText(file, "some stuff");
+			var repo = new HgRepository(folder, new NullProgress());
+			repo.Init();
+			repo.AddAndCheckinFile(file);
+			return repo;
 		}
 	}
 }
