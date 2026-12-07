@@ -15,9 +15,14 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 	[TestFixture]
 	public class HgResumeTransportTests
 	{
-		private static HgResumeTransportProvider GetTransportProviderForTest(TestEnvironment e)
+		/// <param name="pullWholeBundle">
+		/// false for <see cref="Chorus.VcsDrivers.HgTransportKind.Resumable"/> (pull in chunks), true for
+		/// <see cref="Chorus.VcsDrivers.HgTransportKind.ResumableWholeBundle"/>. Tests of the download itself
+		/// take it as a [Values] parameter so that they run both ways.
+		/// </param>
+		private static HgResumeTransportProvider GetTransportProviderForTest(TestEnvironment e, bool pullWholeBundle = false)
 		{
-			return new HgResumeTransportProvider(new HgResumeTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress));
+			return new HgResumeTransportProvider(new HgResumeTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress, pullWholeBundle));
 		}
 
 		[Test]
@@ -294,10 +299,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_NoChangesInRepo_NoChanges()
+		public void Pull_NoChangesInRepo_NoChanges([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -309,10 +314,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_BundleInOneChunk_Success()
+		public void Pull_BundleInOneChunk_Success([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -341,6 +346,25 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 
+		[Test]
+		public void Pull_BundleInMultipleChunks_Success()
+		{
+			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
+			using (var provider = GetTransportProviderForTest(e))
+			{
+				e.LocalAddAndCommit();
+				e.CloneRemoteFromLocal();
+				e.RemoteAddAndCommitLargeFile();
+				var transport = provider.Transport;
+				transport.Pull();
+				Assert.That(e.Progress.AllMessages, Contains.Item("Pull operation completed successfully"));
+				var chunkSizes = e.ApiServer.PullChunkSizesRequested;
+				Assert.That(chunkSizes, Has.Count.GreaterThan(1), "a >1MB bundle should take more than one chunk");
+				Assert.That(chunkSizes[0], Is.EqualTo(5000), "the first chunk should be the small initial size");
+				Assert.That(chunkSizes[1], Is.GreaterThan(chunkSizes[0]), "the chunk size should grow after a quick first chunk");
+			}
+		}
+
 		/// <summary>
 		/// A one byte probe brings back the bundle size; then all but the last byte of that is asked for
 		/// at once (the server can serve it even while still making the bundle), then the rest.
@@ -349,7 +373,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		public void Pull_LargeBundle_ProbeThenAllTheServerHasThenTheRest()
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -374,7 +398,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		public void Pull_InProgressWhenCaughtUp_ProbesNext()
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -401,7 +425,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		public void Pull_UserCancelsMidBody_StopsAndNextPullResumesFromBytesReceived()
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -434,7 +458,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		public void Pull_ConnectionLostMidBundle_ResumesFromBytesReceived()
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -453,10 +477,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_SomeTimeOuts_Success()
+		public void Pull_SomeTimeOuts_Success([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -470,10 +494,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_PullOperationFailsMidway_ContinuesToCompletion()
+		public void Pull_PullOperationFailsMidway_ContinuesToCompletion([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -529,10 +553,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_UserCancelsMidwayTheRemoteRepoChanges_PullFinishesSecondPull()
+		public void Pull_UserCancelsMidwayTheRemoteRepoChanges_PullFinishesSecondPull([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -567,10 +591,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_ServerNotAvailableMidTransaction_NotAvailableMessage()
+		public void Pull_ServerNotAvailableMidTransaction_NotAvailableMessage([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -662,10 +686,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Clone_LocalRepoEmpty_ReposAreIdentical()
+		public void Clone_LocalRepoEmpty_ReposAreIdentical([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.RemoteAddAndCommit();
 				e.RemoteAddAndCommit();
@@ -677,10 +701,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_InvalidBaseHashFromServer_ClientRecoversSuccessfully()
+		public void Pull_InvalidBaseHashFromServer_ClientRecoversSuccessfully([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();

@@ -136,9 +136,10 @@ namespace Chorus.VcsDrivers
 
 		public HgTransportKind Transport { get; protected set; }
 
+		/// <summary>True for either transport that uses the HgResume API, whichever way it pulls.</summary>
 		public bool IsResumable
 		{
-			get => Transport == HgTransportKind.Resumable;
+			get => Transport.UsesHgResumeApi();
 			protected set => Transport = value ? HgTransportKind.Resumable : HgTransportKind.HgWeb;
 		}
 

@@ -659,8 +659,6 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 			var response = Execute(method, request, secondsBeforeTimeout);
 			if (method == "pullBundleChunk")
 			{
-				PullOffsetsRequested.Add(request.StartOfWindow);
-				PullChunkSizesRequested.Add(request.ChunkSize);
 				if (response != null && response.HttpStatus == HttpStatusCode.OK &&
 					_interruptions.TryGetValue(_executeCount, out var bytesBeforeInterruption))
 				{
@@ -694,6 +692,11 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		{
 			ValidateParameters(method, request, bytesToWrite, secondsBeforeTimeout);
 			_executeCount++;
+			if (method == "pullBundleChunk")
+			{
+				PullOffsetsRequested.Add(request.StartOfWindow);
+				PullChunkSizesRequested.Add(request.ChunkSize);
+			}
 			if (method == "finishPullBundle")
 			{
 				if (CurrentTip != OriginalTip)

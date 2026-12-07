@@ -11,13 +11,21 @@ using SIL.TestUtilities;
 namespace LibChorus.IntegrationTests
 {
 	/// <summary>
-	/// Send/receive through the real resumable transport against the hgresume container.
+	/// Send/receive through the real resumable transport against the hgresume container, once pulling in
+	/// chunks and once pulling the whole bundle.
 	/// </summary>
-	[TestFixture]
+	[TestFixture(HgTransportKind.Resumable)]
+	[TestFixture(HgTransportKind.ResumableWholeBundle)]
 	public class HgResumeSendReceiveTests
 	{
+		private readonly HgTransportKind _transport;
 		private TemporaryFolder _folder;
 		private StringBuilderProgress _progress;
+
+		public HgResumeSendReceiveTests(HgTransportKind transport)
+		{
+			_transport = transport;
+		}
 
 		[SetUp]
 		public void SetUp()
@@ -93,9 +101,9 @@ namespace LibChorus.IntegrationTests
 		}
 
 		/// <summary>
-		/// The bundle comes down in one request; here the connection is cut part-way through it several
-		/// times over, and each time the pull has to carry on from the bytes that arrived rather than start
-		/// again.
+		/// The connection is cut part-way through the download several times over. Pulling the whole bundle,
+		/// it comes down in one request, and each time the pull has to carry on from the bytes that arrived
+		/// rather than start again; pulling in chunks, the chunk that was cut off is asked for again.
 		/// </summary>
 		[Test]
 		public void Clone_ConnectionCutRepeatedly_ResumesFromBytesReceived()
@@ -112,7 +120,9 @@ namespace LibChorus.IntegrationTests
 				var clonePath = HgRepository.Clone(Address(flakyUrl), Path.Combine(_folder.Path, "clone"), _progress);
 
 				Assert.That(proxy.Cuts, Is.EqualTo(4), "the proxy should have cut the download four times");
-				Assert.That(_progress.Text, Does.Contain("Pull failed after receiving"));
+				Assert.That(_progress.Text, Does.Contain(_transport == HgTransportKind.ResumableWholeBundle
+					? "Pull failed after receiving"
+					: "Pull data chunk failed"));
 				Assert.That(LocalRevisions(new HgRepository(clonePath, _progress)), Is.EquivalentTo(HgResumeServer.GetRevisions(code)));
 				Assert.That(File.ReadAllBytes(Path.Combine(clonePath, "big.bin")), Is.EqualTo(File.ReadAllBytes(Path.Combine(local.PathToRepo, "big.bin"))));
 			}
@@ -155,7 +165,7 @@ namespace LibChorus.IntegrationTests
 			return repo;
 		}
 
-		private static RepositoryAddress Address(string url) => new HttpRepositoryPath("hgresume", url, false, HgTransportKind.Resumable);
+		private RepositoryAddress Address(string url) => new HttpRepositoryPath("hgresume", url, false, _transport);
 
 		/// <summary>random bytes don't compress, so the bundle stays about as big as the file</summary>
 		private static void AddRandomFile(HgRepository repo, string name, int size)

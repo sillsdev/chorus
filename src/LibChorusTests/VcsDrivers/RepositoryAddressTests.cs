@@ -191,11 +191,12 @@ namespace LibChorus.Tests.VcsDrivers
 
 		[TestCase(ResumableUrlFull, HgTransportKind.HgWeb)]
 		[TestCase(UrlSansCredentials, HgTransportKind.Resumable)]
+		[TestCase(UrlSansCredentials, HgTransportKind.ResumableWholeBundle)]
 		public void Transport_Given_OverridesUrl(string url, HgTransportKind transport)
 		{
 			var source = new HttpRepositoryPath("test", url, false, transport);
 			Assert.AreEqual(transport, source.Transport);
-			Assert.AreEqual(transport == HgTransportKind.Resumable, source.IsResumable);
+			Assert.AreEqual(transport != HgTransportKind.HgWeb, source.IsResumable);
 		}
 
 		[Test]

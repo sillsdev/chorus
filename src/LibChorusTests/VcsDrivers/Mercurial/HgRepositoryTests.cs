@@ -208,7 +208,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 				Assert.AreEqual(transport, repo.GetTransport());
 				var hgrc = File.ReadAllText(repo.GetPathToHgrc());
 				Assert.That(hgrc, Does.Contain("[chorus]"));
-				Assert.That(hgrc, Does.Contain(transport == HgTransportKind.Resumable ? "transport = resumable" : "transport = hgweb"));
+				var expectedValue = transport == HgTransportKind.HgWeb ? "hgweb"
+					: transport == HgTransportKind.Resumable ? "resumable"
+					: "resumable-whole-bundle";
+				Assert.That(hgrc, Does.Match($@"transport = {expectedValue}\s*$"));
 				var paths = repo.GetRepositoryPathsInHgrc().ToList();
 				Assert.That(paths.Select(p => p.Name), Is.EquivalentTo(new[] { "Lexbox", "shared" }), "[chorus] must not leak into [paths]");
 				var http = paths.OfType<HttpRepositoryPath>().Single();
