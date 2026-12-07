@@ -15,9 +15,16 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 	[TestFixture]
 	public class HgResumeTransportTests
 	{
-		private static HgResumeTransportProvider GetTransportProviderForTest(TestEnvironment e)
+		/// <param name="pullWholeBundle">
+		/// false for <see cref="Chorus.VcsDrivers.HgTransportKind.Resumable"/> (pull in chunks), true for
+		/// <see cref="Chorus.VcsDrivers.HgTransportKind.ResumableWholeBundle"/>. Tests of the download itself
+		/// take it as a [Values] parameter so that they run both ways.
+		/// </param>
+		private static HgResumeTransportProvider GetTransportProviderForTest(TestEnvironment e, bool pullWholeBundle = false)
 		{
-			return new HgResumeTransportProvider(new HgResumeTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress));
+			return new HgResumeTransportProvider(pullWholeBundle
+				? new HgResumeWholeBundleTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress)
+				: new HgResumeTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress));
 		}
 
 		[Test]
@@ -294,10 +301,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_NoChangesInRepo_NoChanges()
+		public void Pull_NoChangesInRepo_NoChanges([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -309,10 +316,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_BundleInOneChunk_Success()
+		public void Pull_BundleInOneChunk_Success([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -353,14 +360,129 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 				var transport = provider.Transport;
 				transport.Pull();
 				Assert.That(e.Progress.AllMessages, Contains.Item("Pull operation completed successfully"));
+				var chunkSizes = e.ApiServer.PullChunkSizesRequested;
+				Assert.That(chunkSizes, Has.Count.GreaterThan(1), "a >1MB bundle should take more than one chunk");
+				Assert.That(chunkSizes[0], Is.EqualTo(5000), "the first chunk should be the small initial size");
+				Assert.That(chunkSizes[1], Is.GreaterThan(chunkSizes[0]), "the chunk size should grow after a quick first chunk");
+			}
+		}
+
+		/// <summary>
+		/// A one byte probe brings back the bundle size; then all but the last byte of that is asked for
+		/// at once (the server can serve it even while still making the bundle), then the rest.
+		/// </summary>
+		[Test]
+		public void Pull_LargeBundle_ProbeThenAllTheServerHasThenTheRest()
+		{
+			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
+			{
+				e.LocalAddAndCommit();
+				e.CloneRemoteFromLocal();
+				e.RemoteAddAndCommitLargeFile();
+				var transport = provider.Transport;
+				transport.Pull();
+				Assert.That(e.Progress.AllMessages, Contains.Item("Pull operation completed successfully"));
+				var offsets = e.ApiServer.PullOffsetsRequested;
+				Assert.That(offsets, Has.Count.EqualTo(3));
+				Assert.That(offsets[0], Is.EqualTo(0));
+				Assert.That(offsets[1], Is.EqualTo(1));
+				Assert.That(offsets[2], Is.GreaterThan(1024 * 1024), "the second request should have fetched all but one byte of a >1MB bundle");
+			}
+		}
+
+		/// <summary>
+		/// An "in progress" reply doesn't say how far the server has got, so the next request is a probe
+		/// (served as soon as the bundle has grown) rather than another request for the rest (which would
+		/// wait out the server's whole poll).
+		/// </summary>
+		[Test]
+		public void Pull_InProgressWhenCaughtUp_ProbesNext()
+		{
+			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
+			{
+				e.LocalAddAndCommit();
+				e.CloneRemoteFromLocal();
+				e.RemoteAddAndCommitLargeFile();
+				// call 1 is getRevisions, 2 the probe, 3 the bulk of the bundle, 4 the request for the rest
+				e.ApiServer.AddInProgressResponse(4);
+				var transport = provider.Transport;
+				transport.Pull();
+				Assert.That(e.Progress.AllMessages, Contains.Item("Pull operation completed successfully"));
+				var offsets = e.ApiServer.PullOffsetsRequested;
+				var chunkSizes = e.ApiServer.PullChunkSizesRequested;
+				Assert.That(chunkSizes, Has.Count.EqualTo(4));
+				Assert.That(chunkSizes[2], Is.EqualTo(int.MaxValue - offsets[2]), "the third request should ask for the rest");
+				Assert.That(chunkSizes[3], Is.EqualTo(1), "after \"in progress\" the next request should be a probe");
+				Assert.That(offsets[3], Is.EqualTo(offsets[2]));
+			}
+		}
+
+		/// <summary>
+		/// One request can carry the whole bundle, so a cancel has to stop it part-way rather than wait for
+		/// it to finish; the bytes that did arrive are kept and the next pull resumes after them.
+		/// </summary>
+		[Test]
+		public void Pull_UserCancelsMidBody_StopsAndNextPullResumesFromBytesReceived()
+		{
+			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
+			{
+				e.LocalAddAndCommit();
+				e.CloneRemoteFromLocal();
+				e.RemoteAddAndCommitLargeFile();
+				// call 1 is getRevisions, call 2 the one byte probe, call 3 the request for the bulk of the bundle
+				e.ApiServer.AddCancelMidBody(3);
+				var transport = provider.Transport;
+				Assert.That(() => transport.Pull(), Throws.Exception.TypeOf<UserCancelledException>());
+				e.Progress.CancelRequested = false;
+				transport.Pull();
+				Assert.That(e.Progress.AllMessages, Contains.Item("Pull operation completed successfully"));
+				var offsets = e.ApiServer.PullOffsetsRequested;
+				var bulk = e.ApiServer.PullChunkSizesRequested[1];
+				Assert.That(offsets[2], Is.EqualTo(1 + bulk / 2), "the next pull should resume where the cancelled body stopped");
+			}
+		}
+
+		[TestCase(0, 0, 1, TestName = "ChunkSizeToAskFor_NothingKnown_OneByteProbe")]
+		[TestCase(500, 0, 1, TestName = "ChunkSizeToAskFor_NothingKnownButDataOnDisk_OneByteProbe")]
+		[TestCase(0, 1000, 999, TestName = "ChunkSizeToAskFor_ServerHasMore_AllButTheLastByte")]
+		[TestCase(400, 1000, 599, TestName = "ChunkSizeToAskFor_ServerHasMoreThanOffset_AllButTheLastByte")]
+		[TestCase(999, 1000, int.MaxValue - 999, TestName = "ChunkSizeToAskFor_CaughtUp_TheRest")]
+		[TestCase(1000, 1000, int.MaxValue - 1000, TestName = "ChunkSizeToAskFor_HaveItAll_TheRest")]
+		public void ChunkSizeToAskFor_ExpectedSize(int offset, int lastReportedBundleSize, int expected)
+		{
+			Assert.That(HgResumeWholeBundleTransport.ChunkSizeToAskFor(offset, lastReportedBundleSize), Is.EqualTo(expected));
+		}
+
+		[Test]
+		public void Pull_ConnectionLostMidBundle_ResumesFromBytesReceived()
+		{
+			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle: true))
+			{
+				e.LocalAddAndCommit();
+				e.CloneRemoteFromLocal();
+				e.RemoteAddAndCommitLargeFile();
+				const int bytesBeforeInterruption = 100000;
+				// call 1 is getRevisions, call 2 the one byte probe, call 3 the request for the bulk of the bundle
+				e.ApiServer.AddInterruptedResponse(3, bytesBeforeInterruption);
+				var transport = provider.Transport;
+				transport.Pull();
+				Assert.That(e.Progress.AllMessages, Contains.Item("Pull operation completed successfully"));
+				var offsets = e.ApiServer.PullOffsetsRequested;
+				Assert.That(offsets.Take(3), Is.EqualTo(new[] { 0, 1, 1 + bytesBeforeInterruption }),
+					"the request after the cut should resume at the end of the bytes that arrived");
+				Assert.That(offsets, Is.Ordered.Ascending);
 			}
 		}
 
 		[Test]
-		public void Pull_SomeTimeOuts_Success()
+		public void Pull_SomeTimeOuts_Success([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -374,10 +496,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_PullOperationFailsMidway_ContinuesToCompletion()
+		public void Pull_PullOperationFailsMidway_ContinuesToCompletion([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -433,10 +555,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_UserCancelsMidwayTheRemoteRepoChanges_PullFinishesSecondPull()
+		public void Pull_UserCancelsMidwayTheRemoteRepoChanges_PullFinishesSecondPull([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -471,10 +593,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_ServerNotAvailableMidTransaction_NotAvailableMessage()
+		public void Pull_ServerNotAvailableMidTransaction_NotAvailableMessage([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -566,10 +688,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Clone_LocalRepoEmpty_ReposAreIdentical()
+		public void Clone_LocalRepoEmpty_ReposAreIdentical([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.RemoteAddAndCommit();
 				e.RemoteAddAndCommit();
@@ -581,10 +703,10 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		}
 
 		[Test]
-		public void Pull_InvalidBaseHashFromServer_ClientRecoversSuccessfully()
+		public void Pull_InvalidBaseHashFromServer_ClientRecoversSuccessfully([Values] bool pullWholeBundle)
 		{
 			using (var e = new TestEnvironment("hgresumetest", ApiServerType.Pull))
-			using (var provider = GetTransportProviderForTest(e))
+			using (var provider = GetTransportProviderForTest(e, pullWholeBundle))
 			{
 				e.LocalAddAndCommit();
 				e.CloneRemoteFromLocal();
@@ -892,6 +1014,26 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 					Assert.That(actualRevisionParent.LongHash, Is.EqualTo(expectedRevisionParent.LongHash));
 				}
 			}
+		}
+
+		[Test]
+		public void PullProgressReporter_FirstPartialReport_WritesStatus()
+		{
+			var progress = new ProgressForTest { ProgressIndicator = new NullProgressIndicator() };
+			var reporter = new HgResumeWholeBundleTransport.PullProgressReporter(progress);
+			reporter.Report(100000, 1000000);
+			Assert.That(progress.Statuses, Has.Some.StartsWith("Receiving"),
+				"progress should show before the whole bundle has arrived");
+		}
+
+		[TestCase(0, 1000.0, "(less than 1 minute)")]
+		[TestCase(1000, 0.0, "")]
+		[TestCase(59000, 1000.0, "(less than 1 minute)")]
+		[TestCase(60000, 1000.0, "(about 1 minute)")]
+		[TestCase(300000, 1000.0, "(about 5 minutes)")]
+		public void CalculateEstimatedTimeRemaining_FromRate_ExpectedString(long bytesRemaining, double bytesPerSecond, string expected)
+		{
+			Assert.That(HgResumeWholeBundleTransport.CalculateEstimatedTimeRemaining(bytesRemaining, bytesPerSecond), Is.EqualTo(expected));
 		}
 
 		private class BranchTestAdjunct : ISychronizerAdjunct

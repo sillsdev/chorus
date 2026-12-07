@@ -24,10 +24,10 @@ namespace Chorus.VcsDrivers.Mercurial
 
 	public class HgResumeTransport : IHgTransport, IDisposable
 	{
-		private readonly IProgress _progress;
-		private readonly HgRepository _repo;
-		private readonly string _targetLabel;
-		private readonly IApiServer _apiServer;
+		private protected readonly IProgress _progress;
+		private protected readonly HgRepository _repo;
+		private protected readonly string _targetLabel;
+		private protected readonly IApiServer _apiServer;
 
 		// Deliberately small: the first chunk is sent before we know anything about the link, and it has
 		// to complete inside TimeoutInSeconds even on the slow connections this protocol exists for.
@@ -35,7 +35,7 @@ namespace Chorus.VcsDrivers.Mercurial
 		// by starting bigger and real risk on a bad link.
 		private const int InitialChunkSize = 5000;
 		private const int MaximumChunkSize = 20000000; // 20MB
-		private const int TimeoutInSeconds = 30;
+		private protected const int TimeoutInSeconds = 30;
 		private const int TargetTimeInSeconds = 7;
 		internal const string RevisionCacheFilename = "revisioncache.json";
 		internal int RevisionRequestQuantity = 200;
@@ -74,7 +74,7 @@ namespace Chorus.VcsDrivers.Mercurial
 		///
 		/// TODO: implement this using an object serialization class like system.xml.serialization
 		///</summary>
-		private List<Revision> LastKnownCommonBases
+		private protected List<Revision> LastKnownCommonBases
 		{
 			get => GetLastKnownCommonBases(PathToLocalStorage, _apiServer.Host);
 			set => SetLastKnownCommonBases(value, PathToLocalStorage, _apiServer.Host);
@@ -166,7 +166,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return GetCommonBaseHashesWithRemoteRepo(true);
 		}
 
-		private List<Revision> GetCommonBaseHashesWithRemoteRepo(bool useCache)
+		private protected List<Revision> GetCommonBaseHashesWithRemoteRepo(bool useCache)
 		{
 			if (useCache && LastKnownCommonBases.Count > 0)
 			{
@@ -319,7 +319,7 @@ namespace Chorus.VcsDrivers.Mercurial
 		/// This Bundle ID is presently used exclusively for the name of a file in which BundleStorageManager stores the Transaction ID (GUID)
 		/// LT-18093: Because this is a filename, it should maintain a fixed length.
 		/// </summary>
-		private static string GetBundleIdFilenameBase(string direction, IEnumerable<string> baseRevisions, string tip)
+		private protected static string GetBundleIdFilenameBase(string direction, IEnumerable<string> baseRevisions, string tip)
 		{
 			return string.Format("{0}{1}{2}{3}", direction, string.Join(string.Empty, baseRevisions).GetHashCode(), '-', tip);
 		}
@@ -478,7 +478,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return String.Format("(about {0} {1})", minutesRemaining, minutesString);
 		}
 
-		private static string GetHumanReadableByteSize(int length)
+		private protected static string GetHumanReadableByteSize(int length)
 		{
 			// lifted from http://stackoverflow.com/questions/281640/how-do-i-get-a-human-readable-file-size-using-net
 			try
@@ -636,7 +636,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return Pull(GetHashStringsFromRevisions(baseHashes));
 		}
 
-		public bool Pull(string[] baseRevisions)
+		public virtual bool Pull(string[] baseRevisions)
 		{
 			var tipRevision = _repo.GetTip();
 			var localTip = "0";
@@ -803,7 +803,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return hashes;
 		}
 
-		private PullStatus FinishPull(string transactionId)
+		private protected PullStatus FinishPull(string transactionId)
 		{
 			var apiResponse = _apiServer.Execute("finishPullBundle", new HgResumeApiParameters {TransId  = transactionId, RepoId = _apiServer.ProjectId }, 20);
 			switch (apiResponse.HttpStatus)

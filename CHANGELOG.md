@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - [SIL.Chorus.LibChorus] Add webm as additional audio file type
 - [SIL.Chorus] Add ability to clone project without direct user interaction
 - Add L10NSharp.Windows.Forms dependency for version 10.0.0-*
+- [SIL.Chorus.LibChorus] Add a third transport, `HgTransportKind.ResumableWholeBundle` (`transport =
+  resumable-whole-bundle` in hgrc, "Fast mode (experimental)" in the server settings). It uses the
+  resumable API as `Resumable` does, except that a pull fetches the bundle in as few requests as the
+  server allows (a one byte probe, then whatever the server has made so far, then the rest in one go),
+  written to disk as it arrives, instead of in chunks sized to finish inside the 30 second timeout. The
+  timeout bounds the wait for data rather than the whole download, and a lost connection resumes from
+  the bytes already received. It is implemented by `HgResumeWholeBundleTransport` and
+  `HgResumeStreamingRestApiServer`, subclasses of `HgResumeTransport` and `HgResumeRestApiServer`, which
+  behave as before for `Resumable`
 
 ### Changed
 

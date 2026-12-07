@@ -21,9 +21,9 @@ namespace Chorus.VcsDrivers.Mercurial
 		// without a process-wide client that would hold connections, and their DNS answers, forever.
 		// Timeout is left infinite here and enforced per call with a CancellationTokenSource, because each
 		// API call carries its own secondsBeforeTimeout.
-		private readonly HttpClient _client;
+		private protected readonly HttpClient _client;
 
-		private readonly Uri _url;
+		private protected readonly Uri _url;
 
 		public HgResumeRestApiServer(string url)
 		{
@@ -178,7 +178,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			}
 		}
 
-		private static HgResumeApiResponse HandleResponse(HttpResponseMessage res)
+		private protected static HgResumeApiResponse HandleResponse(HttpResponseMessage res)
 		{
 			// HgResumeApiResponseHeaders only looks at the x-hgr-* headers, so copy just those into the
 			// WebHeaderCollection it expects. Filtering to that prefix also sidesteps WebHeaderCollection
@@ -226,6 +226,6 @@ namespace Chorus.VcsDrivers.Mercurial
 			}
 		}
 
-		public string Url { get; private set; }
+		public string Url { get; private protected set; }
 	}
 }

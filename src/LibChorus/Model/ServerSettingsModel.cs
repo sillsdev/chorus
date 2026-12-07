@@ -49,7 +49,8 @@ namespace Chorus.Model
 		}
 
 		/// <summary>
-		/// A transport as offered to the user: hgweb is "High bandwidth", resumable is "Low bandwidth".
+		/// A transport as offered to the user: hgweb is "High bandwidth", resumable is "Low bandwidth", and
+		/// resumable pulling the whole bundle at once is "Fast mode (experimental)".
 		/// </summary>
 		public class BandwidthItem
 		{
@@ -62,7 +63,12 @@ namespace Chorus.Model
 
 			public override string ToString()
 			{
-				return Transport == HgTransportKind.Resumable ? "Low bandwidth" : "High bandwidth";
+				switch (Transport)
+				{
+					case HgTransportKind.Resumable: return "Low bandwidth";
+					case HgTransportKind.ResumableWholeBundle: return "Fast mode (experimental)";
+					default: return "High bandwidth";
+				}
 			}
 
 			public override bool Equals(object other)
@@ -80,7 +86,11 @@ namespace Chorus.Model
 
 		static ServerSettingsModel()
 		{
-			Bandwidths = new[] {new BandwidthItem(HgTransportKind.HgWeb), new BandwidthItem(HgTransportKind.Resumable)};
+			Bandwidths = new[]
+			{
+				new BandwidthItem(HgTransportKind.HgWeb), new BandwidthItem(HgTransportKind.Resumable),
+				new BandwidthItem(HgTransportKind.ResumableWholeBundle)
+			};
 		}
 		#endregion static and constant
 

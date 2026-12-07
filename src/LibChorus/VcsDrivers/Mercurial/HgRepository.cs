@@ -367,6 +367,11 @@ namespace Chorus.VcsDrivers.Mercurial
 
 		private IHgTransport CreateTransportBetween(RepositoryAddress source, string targetUri)
 		{
+			if (source.Transport == HgTransportKind.ResumableWholeBundle)
+			{
+				_progress.WriteVerbose("Initiating Resumable Transport (whole bundle)");
+				return new HgResumeWholeBundleTransport(this, source.Name, new HgResumeStreamingRestApiServer(targetUri), _progress);
+			}
 			if (source.Transport == HgTransportKind.Resumable)
 			{
 				_progress.WriteVerbose("Initiating Resumable Transport");
