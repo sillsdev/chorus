@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   server allows (a one byte probe, then whatever the server has made so far, then the rest in one go),
   written to disk as it arrives, instead of in chunks sized to finish inside the 30 second timeout. The
   timeout bounds the wait for data rather than the whole download, and a lost connection resumes from
-  the bytes already received. `Resumable` pulls in chunks as before
+  the bytes already received. It is implemented by `HgResumeWholeBundleTransport` and
+  `HgResumeStreamingRestApiServer`, subclasses of `HgResumeTransport` and `HgResumeRestApiServer`, which
+  behave as before for `Resumable`
 
 ### Changed
 
@@ -56,8 +58,6 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   only to the same host and never over a downgrade from https to http
 - [SIL.Chorus.LibChorus] Return from each `hg` call as soon as its output ends, rather than on the next
   100 ms poll, saving 30-80 ms per call
-- [SIL.Chorus.LibChorus] `IApiServer` gains an `Execute` overload that streams the response body to a
-  `Stream`
 
 ### Security
 

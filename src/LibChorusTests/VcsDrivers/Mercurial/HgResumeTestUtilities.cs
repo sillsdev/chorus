@@ -173,7 +173,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 	}
 
 
-	internal interface IApiServerForTest : IApiServer
+	internal interface IApiServerForTest : IStreamingApiServer
 	{
 		void AddTimeoutResponse(int executeCount);
 		void AddServerUnavailableResponse(int executeCount, string serverMessage);
@@ -753,7 +753,9 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 				{
 					return ApiResponses.Failed("offset greater than bundleSize");
 				}
-				var chunk = _helper.GetChunk(request.StartOfWindow, request.ChunkSize);
+				// a whole-bundle pull asks for up to 2GB; like the real server, serve only what is left
+				int chunkSize = (int) Math.Min(request.ChunkSize, bundleFile.Length - request.StartOfWindow);
+				var chunk = _helper.GetChunk(request.StartOfWindow, chunkSize);
 				return ApiResponses.PullOk(Convert.ToInt32(bundleFile.Length), chunk);
 			}
 			return ApiResponses.Custom(HttpStatusCode.InternalServerError);

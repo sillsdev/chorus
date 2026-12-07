@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -25,10 +24,10 @@ namespace Chorus.VcsDrivers.Mercurial
 
 	public class HgResumeTransport : IHgTransport, IDisposable
 	{
-		private readonly IProgress _progress;
-		private readonly HgRepository _repo;
-		private readonly string _targetLabel;
-		private readonly IApiServer _apiServer;
+		private protected readonly IProgress _progress;
+		private protected readonly HgRepository _repo;
+		private protected readonly string _targetLabel;
+		private protected readonly IApiServer _apiServer;
 
 		// Deliberately small: the first chunk is sent before we know anything about the link, and it has
 		// to complete inside TimeoutInSeconds even on the slow connections this protocol exists for.
@@ -36,33 +35,19 @@ namespace Chorus.VcsDrivers.Mercurial
 		// by starting bigger and real risk on a bad link.
 		private const int InitialChunkSize = 5000;
 		private const int MaximumChunkSize = 20000000; // 20MB
-		private const int TimeoutInSeconds = 30;
+		private protected const int TimeoutInSeconds = 30;
 		private const int TargetTimeInSeconds = 7;
 		internal const string RevisionCacheFilename = "revisioncache.json";
 		internal int RevisionRequestQuantity = 200;
 
-		private readonly bool _pullWholeBundle;
-
 		///<summary>
-		/// A transport that pulls the bundle in chunks (<see cref="HgTransportKind.Resumable"/>).
 		///</summary>
 		public HgResumeTransport(HgRepository repo, string targetLabel, IApiServer apiServer, IProgress progress)
-			: this(repo, targetLabel, apiServer, progress, false)
-		{
-		}
-
-		/// <param name="pullWholeBundle">
-		/// true to pull the bundle in as few requests as the server allows, streamed to disk
-		/// (<see cref="HgTransportKind.ResumableWholeBundle"/>); false to pull it in chunks sized to finish
-		/// inside the timeout (<see cref="HgTransportKind.Resumable"/>). Push is the same either way.
-		/// </param>
-		public HgResumeTransport(HgRepository repo, string targetLabel, IApiServer apiServer, IProgress progress, bool pullWholeBundle)
 		{
 			_repo = repo;
 			_targetLabel = targetLabel;
 			_apiServer = apiServer;
 			_progress = progress;
-			_pullWholeBundle = pullWholeBundle;
 		}
 
 		/// <summary>Disposes the api server (and so its HttpClient), which this transport owns.</summary>
@@ -89,7 +74,7 @@ namespace Chorus.VcsDrivers.Mercurial
 		///
 		/// TODO: implement this using an object serialization class like system.xml.serialization
 		///</summary>
-		private List<Revision> LastKnownCommonBases
+		private protected List<Revision> LastKnownCommonBases
 		{
 			get => GetLastKnownCommonBases(PathToLocalStorage, _apiServer.Host);
 			set => SetLastKnownCommonBases(value, PathToLocalStorage, _apiServer.Host);
@@ -181,7 +166,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return GetCommonBaseHashesWithRemoteRepo(true);
 		}
 
-		private List<Revision> GetCommonBaseHashesWithRemoteRepo(bool useCache)
+		private protected List<Revision> GetCommonBaseHashesWithRemoteRepo(bool useCache)
 		{
 			if (useCache && LastKnownCommonBases.Count > 0)
 			{
@@ -334,7 +319,7 @@ namespace Chorus.VcsDrivers.Mercurial
 		/// This Bundle ID is presently used exclusively for the name of a file in which BundleStorageManager stores the Transaction ID (GUID)
 		/// LT-18093: Because this is a filename, it should maintain a fixed length.
 		/// </summary>
-		private static string GetBundleIdFilenameBase(string direction, IEnumerable<string> baseRevisions, string tip)
+		private protected static string GetBundleIdFilenameBase(string direction, IEnumerable<string> baseRevisions, string tip)
 		{
 			return string.Format("{0}{1}{2}{3}", direction, string.Join(string.Empty, baseRevisions).GetHashCode(), '-', tip);
 		}
@@ -493,7 +478,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return String.Format("(about {0} {1})", minutesRemaining, minutesString);
 		}
 
-		private static string GetHumanReadableByteSize(long length)
+		private protected static string GetHumanReadableByteSize(int length)
 		{
 			// lifted from http://stackoverflow.com/questions/281640/how-do-i-get-a-human-readable-file-size-using-net
 			try
@@ -651,7 +636,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return Pull(GetHashStringsFromRevisions(baseHashes));
 		}
 
-		public bool Pull(string[] baseRevisions)
+		public virtual bool Pull(string[] baseRevisions)
 		{
 			var tipRevision = _repo.GetTip();
 			var localTip = "0";
@@ -673,56 +658,10 @@ namespace Chorus.VcsDrivers.Mercurial
 					  {
 						  RepoId = _apiServer.ProjectId,
 						  BaseHashes = baseRevisions,
-						  TransId = bundleHelper.TransactionId
+						  TransId = bundleHelper.TransactionId,
+						  StartOfWindow = bundleHelper.StartOfWindow,
+						  ChunkSize = InitialChunkSize
 					  };
-			bool received = _pullWholeBundle
-				? ReceiveWholeBundle(req, bundleHelper)
-				: ReceiveBundleInChunks(req, bundleHelper);
-			if (!received)
-			{
-				return false;
-			}
-
-			if (_repo.Unbundle(bundleHelper.BundlePath))
-			{
-				_progress.WriteMessage("Pull operation completed successfully");
-				_progress.ProgressIndicator.Finish();
-				_progress.WriteMessage("Finished Receiving");
-				bundleHelper.Cleanup();
-				var response = FinishPull(req.TransId);
-				if (response == PullStatus.Reset)
-				{
-					/* Calling Pull recursively to finish up another pull will mess up the ProgressIndicator.  This case is
-					// rare enough that it's not worth trying to get the progress indicator working for a recursive Pull()
-					*/
-					_progress.WriteMessage("Remote repo has changed.  Initiating additional pull operation");
-					GetCommonBaseHashesWithRemoteRepo(false); //Rebuild cache with current server information
-					return Pull();
-				}
-
-				// REVIEW: I'm not sure why this was set to the server tip before, if we just pulled then won't our head
-				// be the correct common base? Maybe not if a merge needs to happen,
-				LastKnownCommonBases = new List<Revision>(_repo.BranchingHelper.GetBranches());
-				return true;
-			}
-			_progress.WriteError("Received all data but local unbundle operation failed or resulted in multiple heads!");
-			_progress.ProgressIndicator.Finish();
-			bundleHelper.Cleanup();
-			errorMessage = "Pull operation failed";
-			_progress.WriteError(errorMessage);
-			throw new HgResumeOperationFailed(errorMessage);
-		}
-
-		/// <summary>
-		/// Downloads the bundle into <paramref name="bundleHelper"/>'s file a chunk at a time, each chunk
-		/// sized (from how long the last one took) to finish well inside the timeout and buffered whole
-		/// before it is written.
-		/// </summary>
-		/// <returns>false if there is nothing to pull or the server is not available</returns>
-		private bool ReceiveBundleInChunks(HgResumeApiParameters req, PullStorageManager bundleHelper)
-		{
-			req.StartOfWindow = bundleHelper.StartOfWindow;
-			req.ChunkSize = InitialChunkSize;
 			int bundleSize = 0;
 
 			int loopCtr = 1;
@@ -793,6 +732,7 @@ namespace Chorus.VcsDrivers.Mercurial
 					continue;
 				}
 
+				//bundleSizeFromResponse = response.BundleSize;
 				if (loopCtr == 1)
 				{
 					_progress.ProgressIndicator.Initialize();
@@ -822,154 +762,35 @@ namespace Chorus.VcsDrivers.Mercurial
 				loopCtr++;
 
 			} while (req.StartOfWindow < bundleSize || retryLoop);
-			return true;
-		}
 
-		/// <summary>
-		/// Downloads the bundle into <paramref name="bundleHelper"/>'s file in as few requests as the server
-		/// allows (see <see cref="ChunkSizeToAskFor"/>), each written to the file as it arrives.
-		/// </summary>
-		/// <returns>false if there is nothing to pull or the server is not available</returns>
-		private bool ReceiveWholeBundle(HgResumeApiParameters req, PullStorageManager bundleHelper)
-		{
-			int bundleSize = 0; // as last reported by the server; it grows while the server is still making the bundle
-			var reporter = new PullProgressReporter(_progress);
-			bool firstData = true;
-			bool retryLoop;
-
-			_progress.ProgressIndicator.Initialize();
-			do
+			if (_repo.Unbundle(bundleHelper.BundlePath))
 			{
-				if (_progress.CancelRequested)
+				_progress.WriteMessage("Pull operation completed successfully");
+				_progress.ProgressIndicator.Finish();
+				_progress.WriteMessage("Finished Receiving");
+				bundleHelper.Cleanup();
+				var response = FinishPull(req.TransId);
+				if (response == PullStatus.Reset)
 				{
-					throw new UserCancelledException();
-				}
-				retryLoop = false;
-				// Each request picks up from the end of what is on disk already: what an earlier run left
-				// behind, or what arrived before the last request was cut off.
-				req.StartOfWindow = bundleHelper.StartOfWindow;
-				req.ChunkSize = ChunkSizeToAskFor(req.StartOfWindow, bundleSize);
-				var response = PullBundle(req, bundleHelper, reporter);
-				if (response.BundleSize > bundleSize)
-				{
-					bundleSize = response.BundleSize;
-				}
-				if (response.Status == PullStatus.Unauthorized)
-				{
-					throw new UnauthorizedAccessException();
-				}
-				if (response.Status == PullStatus.NotAvailable)
-				{
-					_progress.ProgressIndicator.Initialize();
-					_progress.ProgressIndicator.Finish();
-					return false;
-				}
-				if (response.Status == PullStatus.Timeout)
-				{
-					_progress.WriteWarning("Pull operation timed out.  Retrying...");
-					retryLoop = true;
-					continue;
-				}
-				if (response.Status == PullStatus.NoChange)
-				{
-					_progress.WriteMessage("No changes");
-					bundleHelper.Cleanup();
-					_progress.ProgressIndicator.Initialize();
-					_progress.ProgressIndicator.Finish();
-					return false;
-				}
-				if (response.Status == PullStatus.InProgress)
-				{
-					_progress.WriteStatus("Preparing data on server");
-					retryLoop = true;
-					// The reply doesn't say how far the server has got, so probe again: a request for the rest
-					// would wait out the server's whole poll every time, however much the bundle had grown.
-					bundleSize = 0;
-					// advance the progress bar 2% to show that something is happening
-					_progress.ProgressIndicator.PercentCompleted = _progress.ProgressIndicator.PercentCompleted + 2;
-					continue;
-				}
-				if (response.Status == PullStatus.InvalidHash)
-				{
-					// this should not happen...but sometimes it gets into a state where it remembers the wrong basehash of the server (CJH Feb-12)
-					retryLoop = true;
-					_progress.WriteVerbose("Invalid basehash response received from server... clearing cache and retrying");
-					req.BaseHashes = GetHashStringsFromRevisions(GetCommonBaseHashesWithRemoteRepo(false));
-					continue;
-				}
-				if (response.Status == PullStatus.Fail)
-				{
-					// No need to abort the attempts just because .Net web request says so. See Push also. CP 2012-06
-					// Whatever arrived before the failure is in the bundle file, so the retry carries on from there.
-					_progress.WriteWarning("Pull failed after receiving {0}.  Retrying...", GetHumanReadableByteSize(bundleHelper.StartOfWindow));
-					retryLoop = true;
-					continue;
-				}
-				if (response.Status == PullStatus.Reset)
-				{
-					retryLoop = true;
-					bundleHelper.Reset();
-					bundleSize = 0; // the server will make the bundle afresh
-					_progress.WriteVerbose("Server's bundle cache has expired.  Restarting pull...");
-					continue;
+					/* Calling Pull recursively to finish up another pull will mess up the ProgressIndicator.  This case is
+					// rare enough that it's not worth trying to get the progress indicator working for a recursive Pull()
+					*/
+					_progress.WriteMessage("Remote repo has changed.  Initiating additional pull operation");
+					GetCommonBaseHashesWithRemoteRepo(false); //Rebuild cache with current server information
+					return Pull();
 				}
 
-				if (firstData)
-				{
-					firstData = false;
-					if (req.StartOfWindow != 0)
-					{
-						string message = String.Format("Resuming pull operation at {0} received", GetHumanReadableByteSize(req.StartOfWindow));
-						_progress.WriteVerbose(message);
-					}
-				}
-
-				// The data went straight into the bundle file as it arrived, so there is nothing to store here.
-				reporter.Report(bundleHelper.StartOfWindow, bundleSize);
-			} while (bundleHelper.StartOfWindow < bundleSize || retryLoop);
-			return true;
-		}
-
-		/// <summary>
-		/// How much to ask for in the next pullBundleChunk request, given the bundle size the server last
-		/// reported (0 if it has not yet, or if it has since answered "in progress"). The server answers a request at once when it can satisfy it from
-		/// the bundle file as it stands; otherwise, while it is still making the bundle, it waits up to 14
-		/// seconds before answering "in progress" (a bundle it has finished is served whole, at once). So:
-		/// with nothing known yet, ask for a single byte, which the server can hand over as soon as the
-		/// bundle file has started, and which brings back its size so far; while the server has more than
-		/// we do, ask for all of that but the last byte, which it serves at once even while still adding to
-		/// the file; once we have caught up, ask for the rest of the bundle in one go. If the bundle is
-		/// finished that is one streamed response, and if not, this is where waiting for the server is
-		/// unavoidable.
-		/// </summary>
-		internal static int ChunkSizeToAskFor(int offset, int lastReportedBundleSize)
-		{
-			if (lastReportedBundleSize > offset + 1)
-			{
-				return lastReportedBundleSize - offset - 1;
+				// REVIEW: I'm not sure why this was set to the server tip before, if we just pulled then won't our head
+				// be the correct common base? Maybe not if a merge needs to happen,
+				LastKnownCommonBases = new List<Revision>(_repo.BranchingHelper.GetBranches());
+				return true;
 			}
-			if (lastReportedBundleSize == 0)
-			{
-				return ProbeChunkSize;
-			}
-			return RestOfBundleChunkSize(offset);
-		}
-
-		private const int ProbeChunkSize = 1;
-
-		/// <summary>
-		/// The chunkSize to ask for so that one pullBundleChunk response carries everything after
-		/// <paramref name="offset"/>: the server sends the smaller of chunkSize and what is left of the
-		/// bundle. The sum offset + chunkSize is kept within int because the server works it out in 32 bits
-		/// (to decide whether a bundle it is still building already has enough to serve the request from);
-		/// if it wrapped negative, the server would hand out pieces of the unfinished bundle.
-		/// Note that the server reads the whole response into memory before sending it, so this holds a
-		/// copy of the bundle on the server for as long as the download takes; cap the result here if that
-		/// becomes a problem, since the rest of the pull works the same for any size.
-		/// </summary>
-		private static int RestOfBundleChunkSize(int offset)
-		{
-			return int.MaxValue - offset;
+			_progress.WriteError("Received all data but local unbundle operation failed or resulted in multiple heads!");
+			_progress.ProgressIndicator.Finish();
+			bundleHelper.Cleanup();
+			errorMessage = "Pull operation failed";
+			_progress.WriteError(errorMessage);
+			throw new HgResumeOperationFailed(errorMessage);
 		}
 
 		internal static string[] GetHashStringsFromRevisions(IEnumerable<Revision> branchHeadRevisions)
@@ -982,7 +803,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			return hashes;
 		}
 
-		private PullStatus FinishPull(string transactionId)
+		private protected PullStatus FinishPull(string transactionId)
 		{
 			var apiResponse = _apiServer.Execute("finishPullBundle", new HgResumeApiParameters {TransId  = transactionId, RepoId = _apiServer.ProjectId }, 20);
 			switch (apiResponse.HttpStatus)
@@ -1001,63 +822,6 @@ namespace Chorus.VcsDrivers.Mercurial
 			return PullStatus.Fail;
 		}
 
-		/// <summary>
-		/// One pullBundleChunk request for the bundle from request.StartOfWindow on, written into the bundle
-		/// file as it arrives. If the connection is lost part-way, the bytes that did arrive stay in the file
-		/// and the status is Fail (or Timeout), so the caller's next request picks up from the new end of the
-		/// file rather than from where this one started.
-		/// </summary>
-		private PullResponse PullBundle(HgResumeApiParameters request, PullStorageManager bundleHelper, PullProgressReporter reporter)
-		{
-			using var activity = LibChorusActivitySource.Value.StartActivity();
-			activity?.TagResumableParameters("pull", request);
-
-			var pullResponse = new PullResponse(PullStatus.Fail);
-			int offset = request.StartOfWindow;
-			bool probe = request.ChunkSize == ProbeChunkSize; // its one byte says nothing worth a progress report
-			try
-			{
-				HgResumeApiResponse response;
-				using (var bundleFile = bundleHelper.OpenForWritingAt(offset))
-				{
-					response = _apiServer.Execute("pullBundleChunk", request, bundleFile,
-						(received, bodyLength) =>
-						{
-							// one request can take the whole download, so cancelling can't wait for the next one;
-							// what has arrived stays in the bundle file for the next pull to resume from
-							if (_progress.CancelRequested)
-							{
-								throw new UserCancelledException();
-							}
-							// the body is the bundle from the offset to (at least) the end the server had
-							// when it answered, so its length tells us that much about the bundle's size
-							// even if the transfer is cut short
-							if (bodyLength >= 0)
-							{
-								pullResponse.BundleSize = (int) Math.Max(pullResponse.BundleSize, offset + bodyLength);
-							}
-							if (!probe)
-							{
-								reporter.Report(offset + received, pullResponse.BundleSize);
-							}
-						},
-						TimeoutInSeconds);
-				}
-				// on OK the bundle data is already in the bundle file
-				ReadPullResponse(response, request, pullResponse);
-				return pullResponse;
-			}
-			catch (Exception e) when (e is WebException || e is HttpRequestException)
-			{
-				_progress.WriteWarning(String.Format("Pull data transfer failed: {0}", e.Message));
-				return pullResponse;
-			}
-		}
-
-		/// <summary>
-		/// One pullBundleChunk request for request.ChunkSize bytes of the bundle, buffered whole and handed
-		/// back in <see cref="PullResponse.Chunk"/> along with the chunk size to ask for next.
-		/// </summary>
 		private PullResponse PullOneChunk(HgResumeApiParameters request)
 		{
 			using var activity = LibChorusActivitySource.Value.StartActivity();
@@ -1066,13 +830,85 @@ namespace Chorus.VcsDrivers.Mercurial
 			var pullResponse = new PullResponse(PullStatus.Fail);
 			try
 			{
+
 				HgResumeApiResponse response = _apiServer.Execute("pullBundleChunk", request, TimeoutInSeconds);
-				ReadPullResponse(response, request, pullResponse);
-				if (pullResponse.Status == PullStatus.OK)
+				if (response == null)
 				{
-					pullResponse.ChunkSize = CalculateChunkSize(request.ChunkSize, response.ResponseTimeInMilliseconds);
-					pullResponse.Chunk = response.Content;
+					_progress.WriteVerbose("API REQ: {0} Timeout", _apiServer.Url);
+					pullResponse.Status = PullStatus.Timeout;
+					return pullResponse;
 				}
+				/* API returns the following HTTP codes:
+				 * 200 OK (SUCCESS)
+				 * 304 Not Modified (NOCHANGE)
+				 * 400 Bad Request (FAIL, UNKNOWNID)
+				 */
+				_progress.WriteVerbose("API REQ: {0} RSP: {1} in {2}ms", _apiServer.Url, response.HttpStatus, response.ResponseTimeInMilliseconds);
+				if (response.ResumableResponse.HasNote)
+				{
+					_progress.WriteMessage(String.Format("Server replied: {0}", response.ResumableResponse.Note));
+				}
+
+				if (response.HttpStatus == HttpStatusCode.ServiceUnavailable && response.Content.Length > 0)
+				{
+					var msg = String.Format("Server temporarily unavailable: {0}",
+											Encoding.UTF8.GetString(response.Content));
+					_progress.WriteError(msg);
+					pullResponse.Status = PullStatus.NotAvailable;
+					return pullResponse;
+				}
+				if (response.HttpStatus == HttpStatusCode.NotModified)
+				{
+					pullResponse.Status = PullStatus.NoChange;
+					return pullResponse;
+				}
+				if (response.HttpStatus == HttpStatusCode.Accepted)
+				{
+					pullResponse.Status = PullStatus.InProgress;
+					return pullResponse;
+				}
+
+				// chunk pulled OK
+				if (response.HttpStatus == HttpStatusCode.OK)
+				{
+					pullResponse.BundleSize = response.ResumableResponse.BundleSize;
+					pullResponse.Status = PullStatus.OK;
+					pullResponse.ChunkSize = CalculateChunkSize(request.ChunkSize, response.ResponseTimeInMilliseconds);
+
+					pullResponse.Chunk = response.Content;
+					return pullResponse;
+				}
+				if (response.HttpStatus == HttpStatusCode.BadRequest && response.ResumableResponse.Status == "UNKNOWNID")
+				{
+					// this is not implemented currently (feb 2012 cjh)
+					_progress.WriteError("The server {0} does not have the project '{1}'", _targetLabel, request.RepoId);
+					return pullResponse;
+				}
+				if (response.HttpStatus == HttpStatusCode.BadRequest && response.ResumableResponse.Status == "RESET")
+				{
+					pullResponse.Status = PullStatus.Reset;
+					return pullResponse;
+				}
+				if (response.HttpStatus == HttpStatusCode.BadRequest)
+				{
+					if (response.ResumableResponse.HasError)
+					{
+						if (response.ResumableResponse.Error == "invalid baseHash")
+						{
+							pullResponse.Status = PullStatus.InvalidHash;
+						} else
+						{
+							_progress.WriteWarning("Server Error: {0}", response.ResumableResponse.Error);
+						}
+					}
+					return pullResponse;
+				}
+				if (response.HttpStatus == HttpStatusCode.Unauthorized)
+				{
+					_progress.WriteWarning(Resources.ksHgTransptUnauthorized);
+					pullResponse.Status =  PullStatus.Unauthorized;
+				}
+				_progress.WriteWarning("Invalid Server Response '{0}'", response.HttpStatus);
 				return pullResponse;
 			}
 			catch (Exception e) when (e is WebException || e is HttpRequestException)
@@ -1080,164 +916,6 @@ namespace Chorus.VcsDrivers.Mercurial
 				_progress.WriteWarning(String.Format("Pull data chunk failed: {0}", e.Message));
 				return pullResponse;
 			}
-		}
-
-		/// <summary>
-		/// Sets the status of <paramref name="pullResponse"/> (and, on OK, its bundle size) from the server's
-		/// answer to a pullBundleChunk request; a null <paramref name="response"/> is a timeout.
-		/// </summary>
-		private void ReadPullResponse(HgResumeApiResponse response, HgResumeApiParameters request, PullResponse pullResponse)
-		{
-			if (response == null)
-			{
-				_progress.WriteVerbose("API REQ: {0} Timeout", _apiServer.Url);
-				pullResponse.Status = PullStatus.Timeout;
-				return;
-			}
-			/* API returns the following HTTP codes:
-			 * 200 OK (SUCCESS)
-			 * 304 Not Modified (NOCHANGE)
-			 * 400 Bad Request (FAIL, UNKNOWNID)
-			 */
-			_progress.WriteVerbose("API REQ: {0} RSP: {1} in {2}ms", _apiServer.Url, response.HttpStatus, response.ResponseTimeInMilliseconds);
-			if (response.ResumableResponse.HasNote)
-			{
-				_progress.WriteMessage(String.Format("Server replied: {0}", response.ResumableResponse.Note));
-			}
-
-			if (response.HttpStatus == HttpStatusCode.ServiceUnavailable && response.Content.Length > 0)
-			{
-				var msg = String.Format("Server temporarily unavailable: {0}",
-										Encoding.UTF8.GetString(response.Content));
-				_progress.WriteError(msg);
-				pullResponse.Status = PullStatus.NotAvailable;
-				return;
-			}
-			if (response.HttpStatus == HttpStatusCode.NotModified)
-			{
-				pullResponse.Status = PullStatus.NoChange;
-				return;
-			}
-			if (response.HttpStatus == HttpStatusCode.Accepted)
-			{
-				pullResponse.Status = PullStatus.InProgress;
-				return;
-			}
-			if (response.HttpStatus == HttpStatusCode.OK)
-			{
-				// a streamed body may already have told us of a bigger bundle than the header does
-				pullResponse.BundleSize = Math.Max(pullResponse.BundleSize, response.ResumableResponse.BundleSize);
-				pullResponse.Status = PullStatus.OK;
-				return;
-			}
-			if (response.HttpStatus == HttpStatusCode.BadRequest && response.ResumableResponse.Status == "UNKNOWNID")
-			{
-				// this is not implemented currently (feb 2012 cjh)
-				_progress.WriteError("The server {0} does not have the project '{1}'", _targetLabel, request.RepoId);
-				return;
-			}
-			if (response.HttpStatus == HttpStatusCode.BadRequest && response.ResumableResponse.Status == "RESET")
-			{
-				pullResponse.Status = PullStatus.Reset;
-				return;
-			}
-			if (response.HttpStatus == HttpStatusCode.BadRequest)
-			{
-				if (response.ResumableResponse.HasError)
-				{
-					if (response.ResumableResponse.Error == "invalid baseHash")
-					{
-						pullResponse.Status = PullStatus.InvalidHash;
-					} else
-					{
-						_progress.WriteWarning("Server Error: {0}", response.ResumableResponse.Error);
-					}
-				}
-				return;
-			}
-			if (response.HttpStatus == HttpStatusCode.Unauthorized)
-			{
-				_progress.WriteWarning(Resources.ksHgTransptUnauthorized);
-				pullResponse.Status =  PullStatus.Unauthorized;
-			}
-			_progress.WriteWarning("Invalid Server Response '{0}'", response.HttpStatus);
-		}
-
-		/// <summary>
-		/// Progress for a pull whose data arrives as a stream rather than in chunks: the indicator and the
-		/// status line are updated at most once a second, with an ETA from the rate measured so far.
-		/// </summary>
-		internal sealed class PullProgressReporter
-		{
-			private const int ReportIntervalInMilliseconds = 1000;
-			private const int MinimumBytesForEta = 80000; // wait until we've transferred 80K before calculating an ETA
-			private readonly IProgress _progress;
-			private readonly Stopwatch _clock = Stopwatch.StartNew();
-			private long _total;
-			private long _firstReportBytes = -1;
-			private long _firstReportMs;
-			private long _lastReportMs = -ReportIntervalInMilliseconds; // so the first report goes out
-
-			public PullProgressReporter(IProgress progress)
-			{
-				_progress = progress;
-			}
-
-			/// <param name="received">bytes of the bundle received so far, counting earlier requests</param>
-			/// <param name="total">the bundle size, if known; the largest value seen wins, since a request
-			/// that asks for the rest of the bundle only knows its own length</param>
-			public void Report(long received, long total)
-			{
-				if (total > _total)
-				{
-					_total = total;
-				}
-				if (_total <= 0)
-				{
-					return;
-				}
-				long now = _clock.ElapsedMilliseconds;
-				if (_firstReportBytes < 0)
-				{
-					_firstReportBytes = received;
-					_firstReportMs = now;
-				}
-				if (received < _total && now - _lastReportMs < ReportIntervalInMilliseconds)
-				{
-					return;
-				}
-				_lastReportMs = now;
-				_progress.ProgressIndicator.PercentCompleted = (int) (received * 100 / _total);
-				string eta = CalculateEstimatedTimeRemaining(_total - received, BytesPerSecond(received, now));
-				_progress.WriteStatus(string.Format("Receiving {0} {1}", GetHumanReadableByteSize(_total), eta));
-			}
-
-			private double BytesPerSecond(long received, long nowMs)
-			{
-				long bytes = received - _firstReportBytes;
-				long ms = nowMs - _firstReportMs;
-				if (bytes < MinimumBytesForEta || ms < ReportIntervalInMilliseconds)
-				{
-					return 0; // too little to measure yet
-				}
-				return bytes * 1000.0 / ms;
-			}
-		}
-
-		internal static string CalculateEstimatedTimeRemaining(long bytesRemaining, double bytesPerSecond)
-		{
-			if (bytesPerSecond <= 0)
-			{
-				return "";
-			}
-			double secondsRemaining = bytesRemaining / bytesPerSecond;
-			if (secondsRemaining < 60)
-			{
-				return "(less than 1 minute)";
-			}
-			int minutesRemaining = (int) (secondsRemaining / 60);
-			string minutesString = (minutesRemaining > 1) ? "minutes" : "minute";
-			return String.Format("(about {0} {1})", minutesRemaining, minutesString);
 		}
 
 		///<summary>

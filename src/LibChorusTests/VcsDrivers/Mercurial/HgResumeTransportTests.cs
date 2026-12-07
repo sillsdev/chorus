@@ -22,7 +22,9 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		/// </param>
 		private static HgResumeTransportProvider GetTransportProviderForTest(TestEnvironment e, bool pullWholeBundle = false)
 		{
-			return new HgResumeTransportProvider(new HgResumeTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress, pullWholeBundle));
+			return new HgResumeTransportProvider(pullWholeBundle
+				? new HgResumeWholeBundleTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress)
+				: new HgResumeTransport(e.Local.Repository, e.Label, e.ApiServer, e.MultiProgress));
 		}
 
 		[Test]
@@ -451,7 +453,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		[TestCase(1000, 1000, int.MaxValue - 1000, TestName = "ChunkSizeToAskFor_HaveItAll_TheRest")]
 		public void ChunkSizeToAskFor_ExpectedSize(int offset, int lastReportedBundleSize, int expected)
 		{
-			Assert.That(HgResumeTransport.ChunkSizeToAskFor(offset, lastReportedBundleSize), Is.EqualTo(expected));
+			Assert.That(HgResumeWholeBundleTransport.ChunkSizeToAskFor(offset, lastReportedBundleSize), Is.EqualTo(expected));
 		}
 
 		[Test]
@@ -1018,7 +1020,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		public void PullProgressReporter_FirstPartialReport_WritesStatus()
 		{
 			var progress = new ProgressForTest { ProgressIndicator = new NullProgressIndicator() };
-			var reporter = new HgResumeTransport.PullProgressReporter(progress);
+			var reporter = new HgResumeWholeBundleTransport.PullProgressReporter(progress);
 			reporter.Report(100000, 1000000);
 			Assert.That(progress.Statuses, Has.Some.StartsWith("Receiving"),
 				"progress should show before the whole bundle has arrived");
@@ -1031,7 +1033,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 		[TestCase(300000, 1000.0, "(about 5 minutes)")]
 		public void CalculateEstimatedTimeRemaining_FromRate_ExpectedString(long bytesRemaining, double bytesPerSecond, string expected)
 		{
-			Assert.That(HgResumeTransport.CalculateEstimatedTimeRemaining(bytesRemaining, bytesPerSecond), Is.EqualTo(expected));
+			Assert.That(HgResumeWholeBundleTransport.CalculateEstimatedTimeRemaining(bytesRemaining, bytesPerSecond), Is.EqualTo(expected));
 		}
 
 		private class BranchTestAdjunct : ISychronizerAdjunct

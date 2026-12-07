@@ -370,7 +370,7 @@ namespace Chorus.VcsDrivers.Mercurial
 			if (source.Transport == HgTransportKind.ResumableWholeBundle)
 			{
 				_progress.WriteVerbose("Initiating Resumable Transport (whole bundle)");
-				return new HgResumeTransport(this, source.Name, new HgResumeRestApiServer(targetUri), _progress, true);
+				return new HgResumeWholeBundleTransport(this, source.Name, new HgResumeStreamingRestApiServer(targetUri), _progress);
 			}
 			if (source.Transport == HgTransportKind.Resumable)
 			{

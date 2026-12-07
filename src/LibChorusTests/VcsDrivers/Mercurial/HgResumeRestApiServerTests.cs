@@ -155,7 +155,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 				ctx.Response.ContentLength64 = body.Length;
 				ctx.Response.OutputStream.Write(body, 0, body.Length);
 			}))
-			using (var api = new HgResumeRestApiServer(server.BaseUrl + "proj"))
+			using (var api = new HgResumeStreamingRestApiServer(server.BaseUrl + "proj"))
 			{
 				var sink = new MemoryStream();
 				var reported = new List<long>();
@@ -184,7 +184,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 				var text = Encoding.UTF8.GetBytes("down for maintenance");
 				ctx.Response.OutputStream.Write(text, 0, text.Length);
 			}))
-			using (var api = new HgResumeRestApiServer(server.BaseUrl + "proj"))
+			using (var api = new HgResumeStreamingRestApiServer(server.BaseUrl + "proj"))
 			{
 				var sink = new MemoryStream();
 				var response = api.Execute("pullBundleChunk", new HgResumeApiParameters(), sink, null, 10);
@@ -225,7 +225,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 						client.Client.Close();
 					}
 				});
-				using (var api = new HgResumeRestApiServer($"http://127.0.0.1:{((IPEndPoint) listener.LocalEndpoint).Port}/proj"))
+				using (var api = new HgResumeStreamingRestApiServer($"http://127.0.0.1:{((IPEndPoint) listener.LocalEndpoint).Port}/proj"))
 				{
 					var sink = new MemoryStream();
 					Assert.That(() => api.Execute("pullBundleChunk", new HgResumeApiParameters(), sink, null, 10),
@@ -264,7 +264,7 @@ namespace LibChorus.Tests.VcsDrivers.Mercurial
 				release.Wait(TimeSpan.FromSeconds(20)); // then silence
 				ctx.Response.Abort(); // the body is short of its Content-Length, so it can't be closed normally
 			}))
-			using (var api = new HgResumeRestApiServer(server.BaseUrl + "proj"))
+			using (var api = new HgResumeStreamingRestApiServer(server.BaseUrl + "proj"))
 			{
 				var sink = new MemoryStream();
 				var response = api.Execute("pullBundleChunk", new HgResumeApiParameters(), sink, null, 1);

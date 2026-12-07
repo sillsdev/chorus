@@ -45,10 +45,8 @@ namespace Chorus.VcsDrivers.Mercurial
 	internal class PullResponse
 	{
 		public int BundleSize;
-		/// <summary>The data of a chunked pull; a whole-bundle pull writes straight to the bundle file instead.</summary>
 		public byte[] Chunk;
 		public PullStatus Status;
-		/// <summary>The chunk size a chunked pull should ask for next.</summary>
 		public int ChunkSize;
 
 		public PullResponse(PullStatus status)
