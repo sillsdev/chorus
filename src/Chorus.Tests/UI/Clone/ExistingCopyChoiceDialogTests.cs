@@ -150,10 +150,41 @@ namespace Chorus.Tests.UI.Clone
 			return copy;
 		}
 
-		private static ExistingCopyChoiceDialog ShowOffScreen(string[] copies, string projectsFolder,
-			Func<string, string> reasonCopyCannotBeReplaced)
+		// A copy from before a reset cannot Send/Receive with the project, so the dialog offers to replace it, not open it.
+		[Test]
+		public void FromBeforeReset_OffersReplaceFirstAndNoOpen()
 		{
-			var dialog = new ExistingCopyChoiceDialog(copies, projectsFolder, reasonCopyCannotBeReplaced)
+			using (var projectsFolder = new TemporaryFolder("ExistingCopyChoiceDialogTests"))
+			using (var dialog = ShowOffScreen(new[] { MakeCopy(projectsFolder, "Zhire") }, projectsFolder.Path,
+				copy => null, fromBeforeReset: true))
+			{
+				Assert.That(dialog.OpenCopyButton, Is.Null);
+				Assert.That(dialog.Text, Is.EqualTo("You have an older copy of this project"));
+				Assert.That(dialog.ReplaceCopyButton.Text, Is.EqualTo("Replace my old copy"));
+				Assert.That(dialog.ReplaceCopyButton.Checked, Is.True);
+				dialog.DialogResult = DialogResult.OK;
+				Assert.That(dialog.Choice, Is.EqualTo(ExistingCopyChoice.ReplaceExistingCopy));
+			}
+		}
+
+		[Test]
+		public void FromBeforeReset_CopyCannotBeReplaced_OffersASeparateCopy()
+		{
+			using (var projectsFolder = new TemporaryFolder("ExistingCopyChoiceDialogTests"))
+			using (var dialog = ShowOffScreen(new[] { MakeCopy(projectsFolder, "Zhire") }, projectsFolder.Path,
+				copy => "Close this project in FieldWorks first.", fromBeforeReset: true))
+			{
+				Assert.That(dialog.ReplaceCopyButton.Enabled, Is.False);
+				Assert.That(dialog.SeparateCopyButton.Checked, Is.True);
+				dialog.DialogResult = DialogResult.OK;
+				Assert.That(dialog.Choice, Is.EqualTo(ExistingCopyChoice.MakeSeparateCopy));
+			}
+		}
+
+		private static ExistingCopyChoiceDialog ShowOffScreen(string[] copies, string projectsFolder,
+			Func<string, string> reasonCopyCannotBeReplaced, bool fromBeforeReset = false)
+		{
+			var dialog = new ExistingCopyChoiceDialog(copies, projectsFolder, reasonCopyCannotBeReplaced, fromBeforeReset)
 			{
 				StartPosition = FormStartPosition.Manual,
 				Location = new Point(-4000, -4000)

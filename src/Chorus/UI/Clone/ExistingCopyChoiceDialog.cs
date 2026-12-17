@@ -13,7 +13,9 @@ namespace Chorus.UI.Clone
 	/// <summary>
 	/// Tells the user that the project they are getting is already on this computer, lists every
 	/// copy, and asks whether to open one of those copies, replace it with a fresh download (when
-	/// the client allows), or get a separate copy, with or without Send/Receive.
+	/// the client allows), or get a separate copy, with or without Send/Receive. For copies from
+	/// before the project was reset on the server, which can no longer Send/Receive with it, it
+	/// says so and does not offer to open them.
 	/// </summary>
 	public class ExistingCopyChoiceDialog : Form
 	{
@@ -33,16 +35,22 @@ namespace Chorus.UI.Clone
 		/// is not inside it, under the copy's own folder name.</param>
 		/// <param name="reasonCopyCannotBeReplaced">When set, the dialog also offers to replace the chosen
 		/// copy; returns null when a copy can be replaced, or why not. When null, replacing is not offered.</param>
+		/// <param name="fromBeforeReset">True when the copies are from before the project was reset on the
+		/// server: they have other history and can no longer Send/Receive with it, so opening one is not
+		/// offered, and replacing it is the first choice.</param>
 		public ExistingCopyChoiceDialog(IReadOnlyList<string> existingCopies, string projectsFolder = null,
-			Func<string, string> reasonCopyCannotBeReplaced = null)
+			Func<string, string> reasonCopyCannotBeReplaced = null, bool fromBeforeReset = false)
 		{
 			if (existingCopies == null || existingCopies.Count == 0)
 				throw new ArgumentException("At least one existing copy is required.", nameof(existingCopies));
 			_reasonCopyCannotBeReplaced = reasonCopyCannotBeReplaced;
 			var offerReplace = reasonCopyCannotBeReplaced != null;
+			// With several copies listed, the options act on the one chosen in the list.
+			var severalCopies = existingCopies.Count > 1;
 
-			Text = LocalizationManager.GetString("ExistingCopyChoiceDialog.Title",
-				"You already have this project");
+			Text = fromBeforeReset
+				? LocalizationManager.GetString("ExistingCopyChoiceDialog.OlderCopyTitle", "You have an older copy of this project")
+				: LocalizationManager.GetString("ExistingCopyChoiceDialog.Title", "You already have this project");
 			FormBorderStyle = FormBorderStyle.FixedDialog;
 			MaximizeBox = false;
 			MinimizeBox = false;
@@ -66,14 +74,7 @@ namespace Chorus.UI.Clone
 				AutoSize = true,
 				MaximumSize = new Size(480, 0),
 				Margin = new Padding(0, 0, 0, 6),
-				Text = existingCopies.Count == 1
-					? LocalizationManager.GetString("ExistingCopyChoiceDialog.OneCopy",
-						"This project is already on this computer:")
-					: offerReplace
-						? LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralCopiesOpenOrReplace",
-							"This project is already on this computer, in more than one place. Choose the copy to open or replace:")
-						: LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralCopies",
-							"This project is already on this computer, in more than one place. Choose the copy to open:")
+				Text = fromBeforeReset ? OlderCopiesPrompt(severalCopies, offerReplace) : CopiesPrompt(severalCopies, offerReplace)
 			});
 
 			_copiesList = new ListView
@@ -112,30 +113,40 @@ namespace Chorus.UI.Clone
 					"What would you like to do?")
 			});
 
-			// With several copies listed, the options act on the one chosen in the list.
-			var severalCopies = existingCopies.Count > 1;
-			_openCopyButton = AddChoice(layout,
-				severalCopies
-					? LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenSelectedCopy", "Open the selected copy")
-					: LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopy", "Open my copy"),
-				LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopyDetail",
-					"Nothing is downloaded. Afterwards, use Send/Receive to get your team's latest changes."), out _);
-			_openCopyButton.Checked = true;
+			// A copy from before a reset can no longer Send/Receive with the project, so it is not offered for opening.
+			if (!fromBeforeReset)
+			{
+				_openCopyButton = AddChoice(layout,
+					severalCopies
+						? LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenSelectedCopy", "Open the selected copy")
+						: LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopy", "Open my copy"),
+					LocalizationManager.GetString("ExistingCopyChoiceDialog.OpenCopyDetail",
+						"Nothing is downloaded. Afterwards, use Send/Receive to get your team's latest changes."), out _);
+			}
 			if (offerReplace)
 			{
-				_replaceCopyDetailText = LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceCopyDetail",
-					"Downloads a fresh copy to use instead of yours. Changes in your copy that you haven't sent with Send/Receive will be lost.");
+				_replaceCopyDetailText = fromBeforeReset
+					? LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceOlderCopyDetail",
+						"Downloads the project as it is on the server now, to use instead of your old copy. Changes in your old copy that were not sent before the reset will be lost.")
+					: LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceCopyDetail",
+						"Downloads a fresh copy to use instead of yours. Changes in your copy that you haven't sent with Send/Receive will be lost.");
 				_replaceCopyButton = AddChoice(layout,
 					severalCopies
 						? LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceSelectedCopy", "Replace the selected copy")
-						: LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceCopy", "Replace my copy"),
+						: fromBeforeReset
+							? LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceOlderCopy", "Replace my old copy")
+							: LocalizationManager.GetString("ExistingCopyChoiceDialog.ReplaceCopy", "Replace my copy"),
 					_replaceCopyDetailText, out _replaceCopyDetail);
 			}
 			_separateCopyButton = AddChoice(layout,
 				LocalizationManager.GetString("ExistingCopyChoiceDialog.SeparateCopy", "Get a separate copy"),
-				LocalizationManager.GetString("ExistingCopyChoiceDialog.SeparateCopyDetail",
-					"Only if you know you need a second copy: both use Send/Receive, so working in the wrong one can lose changes."),
+				fromBeforeReset
+					? LocalizationManager.GetString("ExistingCopyChoiceDialog.SeparateFromOlderCopyDetail",
+						"Downloads the project as a new copy, and leaves your old copy as it is.")
+					: LocalizationManager.GetString("ExistingCopyChoiceDialog.SeparateCopyDetail",
+						"Only if you know you need a second copy: both use Send/Receive, so working in the wrong one can lose changes."),
 				out _);
+			(_openCopyButton ?? _replaceCopyButton ?? _separateCopyButton).Checked = true;
 			_withoutSendReceiveBox = new CheckBox
 			{
 				Text = LocalizationManager.GetString("ExistingCopyChoiceDialog.WithoutSendReceive",
@@ -147,7 +158,8 @@ namespace Chorus.UI.Clone
 			layout.Controls.Add(DetailLabel(LocalizationManager.GetString("ExistingCopyChoiceDialog.WithoutSendReceiveDetail",
 				"For practice: changes you make in this copy are not shared with your team."), 38));
 
-			_openCopyButton.CheckedChanged += (sender, args) => UpdateChoiceControls();
+			if (_openCopyButton != null)
+				_openCopyButton.CheckedChanged += (sender, args) => UpdateChoiceControls();
 			if (_replaceCopyButton != null)
 				_replaceCopyButton.CheckedChanged += (sender, args) => UpdateChoiceControls();
 			_separateCopyButton.CheckedChanged += (sender, args) => UpdateChoiceControls();
@@ -207,7 +219,30 @@ namespace Chorus.UI.Clone
 			_replaceCopyButton.Enabled = reason == null;
 			_replaceCopyDetail.Text = reason ?? _replaceCopyDetailText;
 			if (reason != null && _replaceCopyButton.Checked)
-				_openCopyButton.Checked = true;
+				(_openCopyButton ?? _separateCopyButton).Checked = true;
+		}
+
+		private static string CopiesPrompt(bool severalCopies, bool offerReplace)
+		{
+			if (!severalCopies)
+				return LocalizationManager.GetString("ExistingCopyChoiceDialog.OneCopy", "This project is already on this computer:");
+			return offerReplace
+				? LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralCopiesOpenOrReplace",
+					"This project is already on this computer, in more than one place. Choose the copy to open or replace:")
+				: LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralCopies",
+					"This project is already on this computer, in more than one place. Choose the copy to open:");
+		}
+
+		private static string OlderCopiesPrompt(bool severalCopies, bool offerReplace)
+		{
+			if (!severalCopies)
+				return LocalizationManager.GetString("ExistingCopyChoiceDialog.OneOlderCopy",
+					"This computer has a copy of this project from before it was reset on the server. That copy can no longer Send/Receive with it:");
+			return offerReplace
+				? LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralOlderCopiesReplace",
+					"This computer has copies of this project from before it was reset on the server. They can no longer Send/Receive with it. Choose the copy to replace:")
+				: LocalizationManager.GetString("ExistingCopyChoiceDialog.SeveralOlderCopies",
+					"This computer has copies of this project from before it was reset on the server. They can no longer Send/Receive with it:");
 		}
 
 		/// <inheritdoc />
@@ -249,7 +284,7 @@ namespace Chorus.UI.Clone
 			{
 				if (DialogResult != DialogResult.OK)
 					return ExistingCopyChoice.None;
-				if (_openCopyButton.Checked)
+				if (_openCopyButton != null && _openCopyButton.Checked)
 					return ExistingCopyChoice.OpenExistingCopy;
 				if (_replaceCopyButton != null && _replaceCopyButton.Checked)
 					return ExistingCopyChoice.ReplaceExistingCopy;

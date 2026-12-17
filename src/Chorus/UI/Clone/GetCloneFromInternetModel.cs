@@ -143,17 +143,24 @@ namespace Chorus.UI.Clone
 
 		/// <summary>
 		/// Asks the server which repository <see cref="ServerSettingsModel.URL"/> holds, and returns
-		/// every copy of it already on this computer. Empty when there is none or the server cannot
-		/// say; a download then goes ahead and is checked once it arrives.
+		/// every copy of it already on this computer; failing that, every copy of the same server
+		/// project from before it was reset there, which has other history. Empty when there is none
+		/// or the server cannot say; a download then goes ahead and is checked once it arrives.
 		/// </summary>
-		internal IReadOnlyList<string> FindExistingCopiesOfRemote()
+		internal ExistingCopiesFound FindExistingCopiesOfRemote()
 		{
 			_progress.WriteMessage(LocalizationManager.GetString("Messages.CheckingForExistingCopy",
 				"Checking whether this project is already on this computer..."));
 			var identifier = HgRepository.GetRemoteIdentifier(CreateRepositoryAddress(URL), ParentDirectoryToPutCloneIn, _progress);
-			return identifier != null && ExistingCopies.TryGetValue(identifier, out var copies)
-				? copies
-				: (IReadOnlyList<string>)Array.Empty<string>();
+			if (identifier == null)
+				return ExistingCopiesFound.None;
+			if (ExistingCopies.TryGetValue(identifier, out var copies))
+				return new ExistingCopiesFound(copies, false);
+			var serverProject = ServerProjectKey.For(URL);
+			var olderCopies = serverProject == null
+				? new List<string>()
+				: ServerProjectKey.CopiesFromBeforeReset(ExistingCopies, identifier, new[] { serverProject });
+			return olderCopies.Count > 0 ? new ExistingCopiesFound(olderCopies, true) : ExistingCopiesFound.None;
 		}
 
 		/// <summary>
@@ -166,5 +173,26 @@ namespace Chorus.UI.Clone
 			ChosenExistingCopy = choice == ExistingCopyChoice.OpenExistingCopy
 				|| choice == ExistingCopyChoice.ReplaceExistingCopy ? chosenCopy : null;
 		}
+	}
+
+	/// <summary>The copies of a project found on this computer, and whether they are from before a reset.</summary>
+	internal sealed class ExistingCopiesFound
+	{
+		internal static readonly ExistingCopiesFound None = new ExistingCopiesFound(Array.Empty<string>(), false);
+
+		internal ExistingCopiesFound(IReadOnlyList<string> copies, bool fromBeforeReset)
+		{
+			Copies = copies;
+			FromBeforeReset = fromBeforeReset;
+		}
+
+		/// <summary>Full paths of the copies' repository folders.</summary>
+		internal IReadOnlyList<string> Copies { get; }
+
+		/// <summary>
+		/// True when the copies have other history than the server's but sync with the same server
+		/// project: they are from before the project was reset there, and can no longer Send/Receive with it.
+		/// </summary>
+		internal bool FromBeforeReset { get; }
 	}
 }

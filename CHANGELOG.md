@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   arrives. The client must act on the answer, removing the shared history from a copy without Send/Receive (LT-22713)
 - [SIL.Chorus] Add `GetSharedProjectModel.ReasonCopyCannotBeReplaced`: when a client sets it, the choice also offers to
   replace an existing copy with the download, which the client then does (LT-22713)
+- [SIL.Chorus] With `OfferExistingCopyChoice`, a copy whose history differs from the server's but which syncs with the
+  same server project is recognised as a copy from before the project was reset there, and the choice offers to replace
+  it or to get a separate copy (LT-22713)
 - [SIL.Chorus] Add `ExistingCopyChoiceDialog`, and `GetCloneFromInternetModel.ExistingCopies`, `ExistingCopiesFolder`,
   `ReasonCopyCannotBeReplaced`, `ExistingCopyChoice` and `ChosenExistingCopy` for the check before downloading
 - [SIL.Chorus] Add `GetSharedProjectModel.ExtantRepoCopies`, which lists every local copy of each repository

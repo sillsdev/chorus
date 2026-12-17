@@ -178,7 +178,7 @@ namespace Chorus.UI.Clone
 				_model.CleanUpAfterErrorOrCancel();
 				_statusProgress.Reset();
 			}
-			else if (e.Error == null && e.Result is IReadOnlyList<string> existingCopies)
+			else if (e.Error == null && e.Result is ExistingCopiesFound existingCopies)
 			{
 				AskAboutExistingCopy(existingCopies);
 			}
@@ -196,7 +196,7 @@ namespace Chorus.UI.Clone
 				// Cancelled during the check: stop here, and the completed handler reports the cancel.
 				if (_model.CancelRequested)
 					return;
-				if (existingCopies.Count > 0)
+				if (existingCopies.Copies.Count > 0)
 				{
 					// Stop before downloading; the UI thread asks the user what to do.
 					e.Result = existingCopies;
@@ -209,14 +209,14 @@ namespace Chorus.UI.Clone
 		/// <summary>
 		/// Asks the user what to do about a copy of the project that is already on this computer:
 		/// open it (nothing is downloaded); download a copy to replace it or to keep separately; or
-		/// go back to the settings.
+		/// go back to the settings. A copy from before the project was reset cannot be opened instead.
 		/// </summary>
-		private void AskAboutExistingCopy(IReadOnlyList<string> existingCopies)
+		private void AskAboutExistingCopy(ExistingCopiesFound existingCopies)
 		{
 			ExistingCopyChoice choice;
 			string chosenCopy;
-			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies, _model.ExistingCopiesFolder,
-				_model.ReasonCopyCannotBeReplaced))
+			using (var choiceDialog = new ExistingCopyChoiceDialog(existingCopies.Copies, _model.ExistingCopiesFolder,
+				_model.ReasonCopyCannotBeReplaced, existingCopies.FromBeforeReset))
 			{
 				choiceDialog.ShowDialog(this);
 				choice = choiceDialog.Choice;

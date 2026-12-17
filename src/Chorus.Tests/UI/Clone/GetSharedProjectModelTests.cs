@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using Chorus.UI.Clone;
+using Chorus.VcsDrivers;
 using Chorus.VcsDrivers.Mercurial;
 using NUnit.Framework;
 using SIL.Progress;
@@ -194,7 +195,60 @@ namespace Chorus.Tests.UI.Clone
 				Assume.That(model.ExistingCopies.Keys, Does.Contain(repo.Identifier));
 
 				Assert.That(model.ShouldCheckForExistingCopy, Is.True);
-				Assert.That(model.FindExistingCopiesOfRemote(), Is.EquivalentTo(new[] { localCopy.Path }));
+				var found = model.FindExistingCopiesOfRemote();
+				Assert.That(found.Copies, Is.EquivalentTo(new[] { localCopy.Path }));
+				Assert.That(found.FromBeforeReset, Is.False);
+			}
+		}
+
+		// A reset gives the server's project new history; a copy that still syncs with it is from before the reset.
+		[Test]
+		public void FindExistingCopiesOfRemote_ServerProjectWasReset_ReturnsTheCopiesThatSyncWithIt()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var oldServer = new TemporaryFolder("oldServer"))
+			using (var server = new TemporaryFolder("server"))
+			using (var localCopy = new TemporaryFolder(parentFolder, "localCopy"))
+			using (var otherCopy = new TemporaryFolder(parentFolder, "otherCopy"))
+			{
+				MakeRepositoryWithHistory(oldServer.Path, "before the reset");
+				HgHighLevel.MakeCloneFromLocalToUsb(oldServer.Path, localCopy.Path, new NullProgress());
+				new HgRepository(localCopy.Path, new NullProgress()).SetKnownRepositoryAddresses(
+					new[] { RepositoryAddress.Create("server", server.Path) });
+				MakeRepositoryWithHistory(otherCopy.Path, "another project");
+				var resetServer = MakeRepositoryWithHistory(server.Path, "after the reset");
+				var model = new GetCloneFromInternetModel(parentFolder.Path)
+				{
+					IsCustomUrl = true,
+					CustomUrl = server.Path,
+					ExistingCopies = GetSharedProjectModel.ExtantRepoCopies(parentFolder.Path, null)
+				};
+				Assume.That(model.ExistingCopies.Keys, Does.Not.Contain(resetServer.Identifier));
+
+				var found = model.FindExistingCopiesOfRemote();
+
+				Assert.That(found.Copies, Is.EquivalentTo(new[] { localCopy.Path }), "a copy of another project is not listed");
+				Assert.That(found.FromBeforeReset, Is.True);
+			}
+		}
+
+		[Test]
+		public void FindExistingCopiesOfRemote_NoCopyOfThisProject_ReturnsNone()
+		{
+			using (var parentFolder = new TemporaryFolder("parentFolder"))
+			using (var server = new TemporaryFolder("server"))
+			using (var otherCopy = new TemporaryFolder(parentFolder, "otherCopy"))
+			{
+				MakeRepositoryWithHistory(otherCopy.Path, "another project");
+				MakeRepositoryWithHistory(server.Path, "this project");
+				var model = new GetCloneFromInternetModel(parentFolder.Path)
+				{
+					IsCustomUrl = true,
+					CustomUrl = server.Path,
+					ExistingCopies = GetSharedProjectModel.ExtantRepoCopies(parentFolder.Path, null)
+				};
+
+				Assert.That(model.FindExistingCopiesOfRemote().Copies, Is.Empty);
 			}
 		}
 
@@ -235,10 +289,11 @@ namespace Chorus.Tests.UI.Clone
 			Assert.That(model.ShouldCheckForExistingCopy, Is.True);
 		}
 
-		private static HgRepository MakeRepositoryWithHistory(string folder)
+		/// <param name="contents">Repositories made in the same second with the same contents get the same identifier.</param>
+		private static HgRepository MakeRepositoryWithHistory(string folder, string contents = "some stuff")
 		{
 			var file = Path.Combine(folder, "test.txt");
-			File.WriteAllText(file, "some stuff");
+			File.WriteAllText(file, contents);
 			var repo = new HgRepository(folder, new NullProgress());
 			repo.Init();
 			repo.AddAndCheckinFile(file);

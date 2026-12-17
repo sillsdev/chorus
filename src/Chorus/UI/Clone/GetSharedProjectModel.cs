@@ -177,8 +177,24 @@ namespace Chorus.UI.Clone
 
 			// The server could not say what it held before the download, so check what arrived.
 			var identifier = new HgRepository(result.ActualLocation, new NullProgress()).Identifier;
-			if (identifier == null || !existingCopies.TryGetValue(identifier, out var copiesOfThisRepo))
+			if (identifier == null)
 				return result;
+			if (!existingCopies.TryGetValue(identifier, out var copiesOfThisRepo))
+			{
+				if (!OfferExistingCopyChoice)
+					return result;
+				// Copies with other history that sync with the same server project are from before it was reset.
+				var olderCopies = ServerProjectKey.CopiesFromBeforeReset(existingCopies, identifier,
+					ServerProjectKey.ForRepository(result.ActualLocation));
+				if (olderCopies.Count == 0)
+					return result;
+				using (var choiceDialog = new ExistingCopyChoiceDialog(olderCopies, baseProjectDirInWhichToSearchForRepositories,
+					ReasonCopyCannotBeReplaced, fromBeforeReset: true))
+				{
+					choiceDialog.ShowDialog(parent);
+					return ResolveDownloadedCopy(result.ActualLocation, choiceDialog.Choice, choiceDialog.ChosenCopy);
+				}
+			}
 
 			if (!OfferExistingCopyChoice)
 			{
