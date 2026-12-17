@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using Chorus;
+using Chorus.VcsDrivers;
 using Chorus.VcsDrivers.Mercurial;
 using ICSharpCode.SharpZipLib.Zip;
 using LibChorus.TestUtilities;
@@ -498,5 +499,81 @@ fixutf8={0}{1}MercurialExtensions{1}fixutf8{1}fixutf8.py", Path.GetDirectoryName
 			}
 		}
 
+		#region Testing GetRemoteIdentifier on HgRepository
+		[Test]
+		public void GetRemoteIdentifier_RepositoryWithHistory_MatchesItsIdentifier()
+		{
+			using (var source = new TemporaryFolder(UniqueName("RemoteIdSource")))
+			using (var workingFolder = new TemporaryFolder(UniqueName("RemoteIdWorking")))
+			{
+				var file = Path.Combine(source.Path, "test.txt");
+				File.WriteAllText(file, "some stuff");
+				var repo = new HgRepository(source.Path, new NullProgress());
+				repo.Init();
+				repo.AddAndCheckinFile(file);
+
+				var identifier = HgRepository.GetRemoteIdentifier(RepositoryAddress.Create("source", source.Path),
+					workingFolder.Path, new NullProgress());
+
+				Assert.That(identifier, Is.Not.Null);
+				Assert.That(identifier, Is.EqualTo(repo.Identifier));
+			}
+		}
+
+		[Test]
+		public void GetRemoteIdentifier_EmptyRepository_ReturnsNull()
+		{
+			using (var source = new TemporaryFolder(UniqueName("RemoteIdEmpty")))
+			using (var workingFolder = new TemporaryFolder(UniqueName("RemoteIdWorking")))
+			{
+				HgRepository.CreateRepositoryInExistingDir(source.Path, new NullProgress());
+
+				Assert.That(HgRepository.GetRemoteIdentifier(RepositoryAddress.Create("source", source.Path),
+					workingFolder.Path, new NullProgress()), Is.Null);
+			}
+		}
+
+		[Test]
+		public void GetRemoteIdentifier_NoRepositoryThere_ReturnsNull()
+		{
+			using (var source = new TemporaryFolder(UniqueName("RemoteIdNothing")))
+			using (var workingFolder = new TemporaryFolder(UniqueName("RemoteIdWorking")))
+			{
+				Assert.That(HgRepository.GetRemoteIdentifier(RepositoryAddress.Create("source", source.Path),
+					workingFolder.Path, new NullProgress()), Is.Null);
+			}
+		}
+
+		// The resumable API has no cheap identifier request, so nothing is sent to the server.
+		[Test]
+		public void GetRemoteIdentifier_ResumableSource_ReturnsNullWithoutAsking()
+		{
+			using (var workingFolder = new TemporaryFolder(UniqueName("RemoteIdWorking")))
+			{
+				var source = RepositoryAddress.Create("server", "https://resumable.example.invalid/project");
+				Assume.That(source.IsResumable, Is.True);
+
+				Assert.That(HgRepository.GetRemoteIdentifier(source, workingFolder.Path, new NullProgress()), Is.Null);
+			}
+		}
+
+		[TestCase(null, null)]
+		[TestCase("", null)]
+		[TestCase("abc123", null)]
+		[TestCase("0000000000000000000000000000000000000000", null)]
+		[TestCase("15F7F8F0A39C1C8B0E3E5A2D7C6E4B3A2918D7C6", "15f7f8f0a39c1c8b0e3e5a2d7c6e4b3a2918d7c6")]
+		[TestCase("using http://x\r\nsending lookup command\r\n15f7f8f0a39c1c8b0e3e5a2d7c6e4b3a2918d7c6\r\n",
+			"15f7f8f0a39c1c8b0e3e5a2d7c6e4b3a2918d7c6")]
+		public void ParseFullIdentifier_FindsTheLastFullHash(string hgOutput, string expected)
+		{
+			Assert.That(HgRepository.ParseFullIdentifier(hgOutput), Is.EqualTo(expected));
+		}
+
+		// Each target framework's test run happens at the same time, so fixed folder names collide.
+		private static string UniqueName(string prefix)
+		{
+			return prefix + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+		}
+		#endregion Testing GetRemoteIdentifier on HgRepository
 	}
 }
